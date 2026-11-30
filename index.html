@@ -2190,12 +2190,18 @@ async function doSend(){const sn=S.snd,to=S.mail.filter(p=>sn.to.has(p.email)).m
 /* owner only: next to each report's Download button, email that same Excel file (with the current filters) to the team list from the owner's Gmail */
 function addMailButtons(){if(!S.sess.isOwner||S.sess.state!=="ready")return;
   document.querySelectorAll('#view button[data-act^="dl"]').forEach(b=>{if(b.nextElementSibling&&b.nextElementSibling.dataset.act==="mailcur")return;
-    const m=document.createElement("button");m.className="btn sm";m.dataset.act="mailcur";m.dataset.for=b.dataset.act;m.textContent="Email to team";m.title="Email this report as Excel to the team list (Send tab) from your Gmail";b.after(m)})}
+    const m=document.createElement("button");m.className="btn sm";m.dataset.act="mailcur";m.dataset.for=b.dataset.act;m.textContent="Email to team";m.title=Store.mailer&&Store.mailer()?"Email this report as Excel to the team list (Send tab) from your Gmail":"Download this report and open your email app with the team list (Send tab) filled in; attach the file and send";b.after(m)})}
 async function mailCurrent(btn){const act=btn.dataset.for,src=document.querySelector(`#view button[data-act="${act}"]`),to=S.mail.map(p=>p.email).filter(Boolean);
   if(!src)return;if(!to.length){toast("Add the team email list on the Send tab first.");return}
-  const mail=Store.mailer&&Store.mailer();if(!mail){toast("Gmail is not available on this page. Use the Send tab or download instead.");return}
+  const mail=Store.mailer&&Store.mailer();
   S.capture=[];src.click();for(let k=0;k<100&&!S.capture.length;k++)await new Promise(r=>setTimeout(r,50));const files=S.capture;S.capture=null;
   if(!files.length){toast("The report could not be made.");return}
+  if(!mail){  /* no Gmail on this page (the website): download the file, then open the mail app with the team, subject and message filled in */
+    const nm=files[0].name.replace(/\.xlsx$/,""),body=`Hello,\n\nPlease find attached ${nm}.\n\nSent from Reorder Desk.`;
+    try{for(const fl of files)await Store.saveFile(fl.name,fl.buf)}catch(e){toast("The file could not be saved here.");return}
+    try{await navigator.clipboard.writeText(`To: ${to.join("; ")}\nSubject: ${nm}\n\n${body}`)}catch(_){}
+    const a=document.createElement("a");a.href=`mailto:${to.map(encodeURIComponent).join(",")}?subject=${encodeURIComponent(nm)}&body=${encodeURIComponent(body)}`;a.target="_blank";a.rel="noopener";document.body.appendChild(a);a.click();a.remove();
+    toast("Report downloaded and your email app opened with the team list. Attach the downloaded file and press Send. (The addresses are also copied, in case the mail app did not open.)");logSend(nm,to.length);return}
   const name=files[0].name.replace(/\.xlsx$/,""),who=S.mail.slice(0,6).map(p=>p.name||p.email).join(", ")+(S.mail.length>6?` and ${S.mail.length-6} more`:"");
   if(!await askConfirm(`Email “${name}”?`,`It goes from your Gmail to ${to.length} ${to.length===1?"person":"people"} on the team list: ${who}. The Excel file is the same as the download, with the filters now on screen.`,"Send email"))return;
   const size=files.reduce((a,f)=>a+f.buf.byteLength,0);if(size>18e6){toast(`The report is ${(size/1e6).toFixed(1)} MB, more than Gmail can attach. Narrow it with the filters.`);return}
