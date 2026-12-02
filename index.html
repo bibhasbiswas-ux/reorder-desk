@@ -2117,7 +2117,7 @@ function chModel(base,rows){
     if(!f.orderinpcs)return;out.push({name:b.name,dep:CHN.depOf(b.name),order:f.orderinpcs,ecom:f.openecompo,mt:f.openmtpo,stock:f.totalstockphytrans,phy:f.actualphy,nx:f.nearexpiry,fc:CHN.FC.map(k=>f[k]).filter(Boolean)})});
   const ch=out.find(b=>Core.key(b.name)==="chennai");if(!ch)throw new Error("No Chennai block with “Order In Pcs” was found in AIO row 4.");
   const items=[];rows.forEach((cells,r)=>{if(r<7)return;const code=cells.get(1);if(code==null||code==="")return;items.push({r,code:String(code).trim(),name:String(cells.get(2)??""),lot:+cells.get(8)||0,poc:String(cells.get(12)??"").trim(),cells})});
-  return {...base,blocks:out,ch,items}}
+  const c2=out.find(b=>b!==ch&&CHN.depOf(b.name)==="chennai");return {...base,blocks:out,ch,c2,items}}
 
 /* the allocation, item by item */
 function chCompute(M,transit,ageOf){const num=v=>typeof v==="number"&&isFinite(v)?v:+v||0,deps=M.blocks.filter(b=>b!==M.ch);
@@ -2125,7 +2125,8 @@ function chCompute(M,transit,ageOf){const num=v=>typeof v==="number"&&isFinite(v
   const res=[];
   M.items.forEach(it=>{const g=c=>c?num(it.cells.get(c)):0,sum=cs=>cs.reduce((a,c)=>a+g(c),0);
     const skip=/sukhen/i.test(it.poc);
-    const C={stock:M.ch.phy?Math.max(0,g(M.ch.phy)-g(M.ch.nx)):g(M.ch.stock),mbq:sum(M.ch.fc),ec:g(M.ch.ecom),mt:g(M.ch.mt)};C.hold=0.8*C.mbq+C.ec+C.mt;C.avail=Math.max(0,Math.floor(C.stock-C.hold));
+    const c2=M.c2&&M.c2.phy?g(M.c2.phy):0;   /* Chennai's physical stock also holds Chen2's: take it out first */
+    const C={stock:M.ch.phy?Math.max(0,g(M.ch.phy)-g(M.ch.nx)-c2):g(M.ch.stock),c2,mbq:sum(M.ch.fc),ec:g(M.ch.ecom),mt:g(M.ch.mt)};C.hold=0.8*C.mbq+C.ec+C.mt;C.avail=Math.max(0,Math.floor(C.stock-C.hold));
     const D=deps.map((b,j)=>{const t=T[j],p=pct(t),o={b,t,p,mbq:sum(b.fc),ec:g(b.ecom),mt:g(b.mt),st:Math.max(0,g(b.stock)),age:ageOf(b.dep,it.code)};
       o.req=Math.max(0,Math.ceil(o.ec+o.mt+p*o.mbq-o.st));o.give=0;o.mtG=0;o.ecG=0;o.balG=0;o.ecomOut=false;return o});
     const need=D.reduce((a,o)=>a+o.req,0);let left=C.avail,short=need>left;
@@ -2290,7 +2291,7 @@ function chAgeIndex(){const pd=S.D.podate,ix=new Map();if(!pd||!pd.size||pd.has(
 function chRun(){const M=S.chm;if(!M)return;const ix=chAgeIndex();S.chr=chCompute(M,chTransit(),(dep,code)=>ix.get(dep+"|"+code)??null)}
 function viewChennai(){const adm=S.sess.canAdmin,M=S.chm,R=S.chr,tr=chTransit(),names=Object.keys(tr),ts=Object.values(tr),tmin=Math.min(...ts),tmax=Math.max(...ts),p=t=>tmax>tmin?30+20*(t-tmin)/(tmax-tmin):40;
   const rules=`<ol class="muted" style="margin:0;padding-left:20px;line-height:1.55">
-    <li>Every depot in AIO gets its order from <b>Chennai stock only</b> (Chennai Actual Phy − Near Expiry; transit stock is not used). Items of POC <b>Sukhen</b> are left as they are.</li>
+    <li>Every depot in AIO gets its order from <b>Chennai stock only</b> (Chennai Actual Phy − Near Expiry − Chen2 Actual Phy, as Chennai's stock also includes Chen2's; transit stock is not used). Items of POC <b>Sukhen</b> are left as they are.</li>
     <li>Chennai first <b>holds 80% of its MBQ + its total open PO</b> (Ecom + MT); only the rest goes to the depots. MBQ = monthly forecast of all channels (GT, GT-Agaro, AVT, MT, MnCC, Ecom, Retail, FK-Minutes).</li>
     <li>Each depot needs <b>total open PO + 30% to 50% of its MBQ − its stock</b> (Phy+Trans). The % goes up with the Chennai → depot transit days: shortest transit 30%, longest 50%.</li>
     <li>When Chennai stock is short: <b>MT open PO first</b>; then <b>Ecom open PO, oldest PO first</b> (PO dates from the Ecom open PO upload) — a depot whose stock already covers 60% of its Ecom PO is left out of Ecom and of the balance for it; then the <b>balance, longest transit first</b>.</li>
@@ -2326,7 +2327,7 @@ async function chDownload(btn){const M=S.chm,R=S.chr;if(!M||!R)return;btn.disabl
     await Store.saveFile(name,out.buf);toast("File saved.")}
   catch(e){console.error(e);toast(e&&e.message?e.message:"The file could not be made.")}
   finally{btn.disabled=false;btn.textContent=t;render()}}
-function chDetail(){const R=S.chr;if(!R)return;const rows=[["Item Code","Item Name","PoC","Chennai physical stock (Phy − Near Expiry)","Chennai MBQ","Chennai open PO","Chennai hold (80% MBQ + open PO)","Chennai available","Short at Chennai","Depot","Transit days","% of MBQ","Depot MBQ","Ecom open PO","Oldest Ecom PO date","MT open PO","Depot stock (Phy+Trans)","Requirement","Order","For MT PO","For Ecom PO","Balance","Ecom left out (stock ≥ 60% of Ecom PO)"]];
+function chDetail(){const R=S.chr;if(!R)return;const rows=[["Item Code","Item Name","PoC","Chennai physical stock (Phy − Near Expiry − Chen2 Phy)","Chennai MBQ","Chennai open PO","Chennai hold (80% MBQ + open PO)","Chennai available","Short at Chennai","Depot","Transit days","% of MBQ","Depot MBQ","Ecom open PO","Oldest Ecom PO date","MT open PO","Depot stock (Phy+Trans)","Requirement","Order","For MT PO","For Ecom PO","Balance","Ecom left out (stock ≥ 60% of Ecom PO)"]];
   R.res.forEach(x=>{if(x.skip)return;x.D.forEach(o=>{if(!(o.req>0||o.give>0))return;rows.push([x.it.code,x.it.name,x.it.poc,x.C.stock,x.C.mbq,x.C.ec+x.C.mt,+x.C.hold.toFixed(2),x.C.avail,x.short?"Yes":"No",o.b.name,o.t,+(o.p*100).toFixed(1),o.mbq,o.ec,o.age&&o.age!=="0000"?dmy(o.age):o.age==="0000"?"No date":"",o.mt,o.st,o.req,o.give,o.mtG,o.ecG,o.balG,o.ecomOut?"Yes":""])})});
   save(`Chennai ordering detail ${stamp()}.xlsx`,[["Chennai ordering",rows]])}
 async function chSaveTransit(){const o={};document.querySelectorAll("[data-cht]").forEach(i=>{o[i.dataset.cht]=Core.num(i.value)});
