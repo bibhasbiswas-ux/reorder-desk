@@ -2218,20 +2218,20 @@ function chPatchBin(bin,targets){const want=new Map();targets.forEach((v,ref)=>{
   const stop=k=>want.has(k)||own.has(k);
   blocks.forEach(B=>{let a=null;for(let x=B.r1;x<=B.r2;x++){const k=x+":"+B.c;if(stop(k)){a=null;continue}if(a===null){a=x;let e=x;while(e+1<=B.r2&&!stop((e+1)+":"+B.c))e++;newMasters.set(k,{a:x,e,f:B.f,c:B.c})}runOf.set(k,a)}});
   const shrRec=M=>{const body=new Uint8Array(16+M.f.length),dv=new DataView(body.buffer);dv.setUint32(0,M.a,true);dv.setUint32(4,M.e,true);dv.setUint32(8,M.c,true);dv.setUint32(12,M.c,true);body.set(M.f,16);return XB.mk(427,body)};
-  const parts=[];let last=0,n=0,split=0,size=0;const put=a=>{parts.push(a);size+=a.length};row=-1;lastCell=null;
+  const parts=[],ed=[];let last=0,n=0,split=0,size=0;const put=a=>{parts.push(a);size+=a.length};row=-1;lastCell=null;
   for(let p=0;p<bin.length;){const r=XB.rec(bin,p),b=r.b;
     if(r.t===0){row=XB.u32(bin,b)}
     else if(r.t>=1&&r.t<=11){const col=XB.u32(bin,b),k=row+":"+col;lastCell={row,col};
-      if(want.has(k)){put(bin.subarray(last,p));const body=new Uint8Array(16);body.set(bin.subarray(b,b+8));new DataView(body.buffer).setFloat64(8,want.get(k),true);put(XB.mk(5,body));last=r.e;n++}
+      if(want.has(k)){put(bin.subarray(last,p));const body=new Uint8Array(16);body.set(bin.subarray(b,b+8));new DataView(body.buffer).setFloat64(8,want.get(k),true);const nr=XB.mk(5,body);put(nr);ed.push([p,r.e,nr.length]);last=r.e;n++}
       else if(runOf.has(k)&&r.t>=8){/* a formula cell of a split block: point it at the first cell of its new block */
         const a=runOf.get(k),M=newMasters.get(k);let vEnd=r.t===9?16:r.t===8?XB.wstr(bin,b+8).e-b:9;vEnd+=2;
         const one=M&&M.e===M.a?chOwnFormula(M.f,M.a,M.c):null;let body;
         if(one){body=new Uint8Array(vEnd+one.length);body.set(bin.subarray(b,b+vEnd));body.set(one,vEnd)}   /* a lone cell gets its own formula, as Excel stores it */
         else{body=new Uint8Array(vEnd+4+5+4);const dv=new DataView(body.buffer);body.set(bin.subarray(b,b+vEnd));dv.setUint32(vEnd,5,true);body[vEnd+4]=1;dv.setUint32(vEnd+5,a,true);dv.setUint32(vEnd+9,0,true)}
-        put(bin.subarray(last,p));put(XB.mk(r.t,body));if(M&&!one){put(shrRec(M));split++}last=r.e}}
-    else if(r.t===427&&lastCell&&blocks.has(lastCell.row+":"+lastCell.col)){put(bin.subarray(last,p));last=r.e}   /* the old block definition is replaced by the new ones */
+        put(bin.subarray(last,p));const nr=XB.mk(r.t,body);put(nr);let L=nr.length;if(M&&!one){const sr=shrRec(M);put(sr);L+=sr.length;split++}ed.push([p,r.e,L]);last=r.e}}
+    else if(r.t===427&&lastCell&&blocks.has(lastCell.row+":"+lastCell.col)){put(bin.subarray(last,p));ed.push([p,r.e,0]);last=r.e}   /* the old block definition is replaced by the new ones */
     p=r.e}
-  put(bin.subarray(last));const res=new Uint8Array(size);let o=0;parts.forEach(a=>{res.set(a,o);o+=a.length});return {bin:res,n,kept:split}}
+  put(bin.subarray(last));const res=new Uint8Array(size);let o=0;parts.forEach(a=>{res.set(a,o);o+=a.length});return {bin:res,n,kept:split,ed}}
 XB.mk=(t,body)=>{const h=[];let v=t;do{let x=v&127;v>>=7;if(v)x|=128;h.push(x)}while(v&&h.length<2);let z=body.length;do{let x=z&127;z>>>=7;if(z)x|=128;h.push(x)}while(z);const o=new Uint8Array(h.length+body.length);o.set(h);o.set(body,h.length);return o};
 
 /* a shared formula (relative references) turned into the formula of one cell (row a, column c); null if it uses something not handled */
@@ -2252,8 +2252,12 @@ function chOwnFormula(f,a,c){const dv=new DataView(f.buffer,f.byteOffset,f.lengt
   if(i!==rg.length)return null;const out=new Uint8Array(f.length);out.set(f);out.set(rg,4);return out}
 async function chBuildBin(M,targets){const P=chPatchBin(M.bin,targets),zip=M.zip;zip.file(M.path,P.bin,{createFolders:false});
   const relp=M.path.replace(/([^/]+)$/,"_rels/$1.rels");let ct=await zip.file("[Content_Types].xml").async("string");
-  /* the sheet's binary index holds byte offsets that no longer match: drop it (Excel rebuilds it); same for the calculation chain */
-  if(zip.file(relp)){let rl=await zip.file(relp).async("string");const bi=[...rl.matchAll(/<Relationship\b[^>]*xlBinaryIndex[^>]*\/>/g)];
+  /* the sheet's binary index holds byte offsets into the sheet: move them by the size changes, so the index matches again */
+  let idxOk=false;if(zip.file(relp)){const rl=await zip.file(relp).async("string"),m=rl.match(/<Relationship\b[^>]*xlBinaryIndex[^>]*\/>/);
+    if(m){const tg=(m[0].match(/Target="([^"]*)"/)||[])[1],full=M.path.replace(/[^/]+$/,"")+tg.replace(/^\.\//,"");
+      if(zip.file(full)){try{const ix=chFixIndex(new Uint8Array(await zip.file(full).async("uint8array")),P.ed,M.bin,P.bin);if(ix){zip.file(full,ix,{createFolders:false});idxOk=true}}catch(e){idxOk=false;if(typeof process!=="undefined")console.log("IDXERR",e.message)}}}}
+  /* if the index could not be updated: drop it (Excel rebuilds it) */
+  if(!idxOk&&zip.file(relp)){let rl=await zip.file(relp).async("string");const bi=[...rl.matchAll(/<Relationship\b[^>]*xlBinaryIndex[^>]*\/>/g)];
     bi.forEach(m=>{const tg=(m[0].match(/Target="([^"]*)"/)||[])[1];const full=M.path.replace(/[^/]+$/,"")+tg.replace(/^\.\//,"");zip.remove(full);ct=ct.replace(new RegExp(`<Override[^>]*PartName="/${full.replace(/[.*+?^${}()|[\]\\]/g,"\\$&")}"[^>]*/>`),"");rl=rl.replace(m[0],"")});
     zip.file(relp,rl)}
   if(zip.file("xl/calcChain.bin")){zip.remove("xl/calcChain.bin");ct=ct.replace(/<Override[^>]*calcChain[^>]*\/>/g,"");const wr=await zip.file("xl/_rels/workbook.bin.rels").async("string");zip.file("xl/_rels/workbook.bin.rels",wr.replace(/<Relationship[^>]*calcChain[^>]*\/>/g,""))}
@@ -2262,6 +2266,17 @@ async function chBuildBin(M,targets){const P=chPatchBin(M.bin,targets),zip=M.zip
   const wb=new Uint8Array(await zip.file("xl/workbook.bin").async("uint8array"));for(let p=0;p<wb.length;){const r=XB.rec(wb,p);if(r.t===157&&r.z>=26){wb[r.b+24]|=1}p=r.e}zip.file("xl/workbook.bin",wb,{createFolders:false});
   Object.keys(zip.files).forEach(k=>{const f=zip.files[k];if(f&&f.dir)delete zip.files[k]});  /* no folder entries: Excel's own files have none */
   const out=await zip.generateAsync({type:"uint8array",compression:"DEFLATE",compressionOptions:{level:6}});return {buf:out,n:P.n,promoted:P.kept}}
+/* binary index of a sheet: blocks of rows, each with the sheet offset of the block and, per row, offsets from it; all are moved by the edits */
+function chFixIndex(ix,ed,oldBin,newBin){ed=ed.slice().sort((a,b)=>a[0]-b[0]);const ends=[],cum=[];let c=0;ed.forEach(e=>{c+=e[2]-(e[1]-e[0]);ends.push(e[1]);cum.push(c)});
+  const starts=new Set();for(let p=0;p<oldBin.length;){const r=XB.rec(oldBin,p);starts.add(p);p=r.e}
+  const map=x=>{if(!starts.has(x)&&x!==oldBin.length)throw new Error("index offset not at a record");let lo=0,hi=ends.length;while(lo<hi){const m=(lo+hi)>>1;if(ends[m]<=x)lo=m+1;else hi=m}
+    for(const e of ed){if(e[0]<x&&x<e[1])throw new Error("index offset inside an edited record");if(e[0]>=x)break}return x+(lo?cum[lo-1]:0)};
+  const out=ix.slice(),dv=new DataView(out.buffer);let n=0;
+  for(let p=0;p<out.length;){const r=XB.rec(out,p),b=r.b;
+    if(r.t===40){let m=XB.u32(out,b);n=0;while(m){n+=m&1;m>>>=1}   /* rows present in the block */const off=dv.getUint32(b+4,true)+dv.getUint32(b+8,true)*4294967296,no=map(off);dv.setUint32(b+4,no%4294967296,true);dv.setUint32(b+8,Math.floor(no/4294967296),true);
+      let cnt=0;for(let q=0;q<n;q++){let m=dv.getUint16(b+12+2*q,true);while(m){cnt+=m&1;m>>=1}}const s0=b+12+2*n;if(s0+4*cnt!==r.e)throw new Error("index layout");for(let q=s0;q<r.e;q+=4){const v=dv.getUint32(q,true);dv.setUint32(q,map(off+v)-no,true)}}
+    p=r.e}
+  return out}
 /* ---------- Chennai ordering tab ---------- */
 const CHN_DEPOTS=["Chen2","Coimbtr","Bang'lor","Hyd' bad","Cochin","Ahm'bad","Man'Dip","Pune","Bhiwandi","Ghaz'bad","Gurgaon","Jaipur","Lucknow","Ludhiana","Delhi","Guwahati","Patna","Cuttack","Kolkata"];
 function loadJSZip(){if(window.JSZip)return Promise.resolve();return new Promise((ok,no)=>{const s=document.createElement("script");s.src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js";s.onload=()=>ok();s.onerror=()=>no(new Error("The zip reader did not load. Check the internet connection and try again."));document.head.appendChild(s)})}
