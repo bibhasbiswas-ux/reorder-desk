@@ -2105,6 +2105,9 @@ async function chRead(buf){const zip=await JSZip.loadAsync(buf),txt=p=>zip.file(
       let v=null;if(t==="inlineStr"){v=CHN.ent([...body.matchAll(/<t[^>]*>([\s\S]*?)<\/t>/g)].map(x=>x[1]).join(""))}else{const vm=body.match(/<v>([\s\S]*?)<\/v>/);if(!vm)continue;v=t==="s"?ss[+vm[1]]:t==="str"||t==="e"?CHN.ent(vm[1]):t==="b"?vm[1]==="1":+vm[1]}
       cells.set(CHN.colNum(cm[1]),v)}
     rows.set(r,cells)}
+  return chModel({zip,path,xml,kind:"xlsx"},rows)}
+/* depot blocks and item rows from the cell values (row 4 = depot name, row 6 = field) */
+function chModel(base,rows){
   const r4=rows.get(4)||new Map(),r6=rows.get(6)||new Map(),maxC=Math.max(0,...r6.keys(),...r4.keys());
   /* depot blocks: columns sharing one row-4 name; a block counts when it has "Order In Pcs" */
   const blocks=[];let cur=null;
@@ -2114,7 +2117,7 @@ async function chRead(buf){const zip=await JSZip.loadAsync(buf),txt=p=>zip.file(
     if(!f.orderinpcs)return;out.push({name:b.name,dep:CHN.depOf(b.name),order:f.orderinpcs,ecom:f.openecompo,mt:f.openmtpo,stock:f.totalstockphytrans,fc:CHN.FC.map(k=>f[k]).filter(Boolean)})});
   const ch=out.find(b=>Core.key(b.name)==="chennai");if(!ch)throw new Error("No Chennai block with “Order In Pcs” was found in AIO row 4.");
   const items=[];rows.forEach((cells,r)=>{if(r<7)return;const code=cells.get(1);if(code==null||code==="")return;items.push({r,code:String(code).trim(),name:String(cells.get(2)??""),lot:+cells.get(8)||0,poc:String(cells.get(12)??"").trim(),cells})});
-  return {zip,path,xml,blocks:out,ch,items}}
+  return {...base,blocks:out,ch,items}}
 
 /* the allocation, item by item */
 function chCompute(M,transit,ageOf){const num=v=>typeof v==="number"&&isFinite(v)?v:+v||0,deps=M.blocks.filter(b=>b!==M.ch);
@@ -2160,7 +2163,7 @@ function chPatch(xml,targets){const masters=new Map();
     const w=want.get(ref);if(w&&body&&new RegExp(`<f t="shared"[^>]*si="${w.si}"`).test(body))return all.replace(/<f t="shared"[^>]*?si="\d+"[^>]*?(\/>|>[\s\S]*?<\/f>)/,`<f t="shared" ref="${w.ref}" si="${w.si}">${w.f}</f>`);
     return all});
   return {xml:xml2,n,promoted:promote.size}}
-async function chBuild(M,targets){const P=chPatch(M.xml,targets),zip=M.zip;zip.file(M.path,P.xml);
+async function chBuild(M,targets){if(M.kind==="xlsb")return chBuildBin(M,targets);const P=chPatch(M.xml,targets),zip=M.zip;zip.file(M.path,P.xml);
   /* Excel rebuilds its calculation chain and recalculates everything on opening */
   if(zip.file("xl/calcChain.xml")){zip.remove("xl/calcChain.xml");
     const ct=await zip.file("[Content_Types].xml").async("string");zip.file("[Content_Types].xml",ct.replace(/<Override[^>]*calcChain[^>]*\/>/g,""));
@@ -2169,6 +2172,55 @@ async function chBuild(M,targets){const P=chPatch(M.xml,targets),zip=M.zip;zip.f
   wb=/<calcPr\b/.test(wb)?wb.replace(/<calcPr\b([^>]*?)(\/?)>/,(a,at,sl)=>`<calcPr${at.replace(/\s*fullCalcOnLoad="[^"]*"/,"")} fullCalcOnLoad="1"${sl}>`):wb.replace("</workbook>",`<calcPr fullCalcOnLoad="1"/></workbook>`);
   zip.file("xl/workbook.xml",wb);
   const out=await zip.generateAsync({type:"uint8array",compression:"DEFLATE",compressionOptions:{level:6}});return {buf:out,n:P.n,promoted:P.promoted}}
+
+/* ---------- .xlsb: read the AIO sheet's cached values and write order values back into the binary sheet ---------- */
+const XB={
+  rec(d,p){let t=0,s=0,i=0,b;do{b=d[p++];t|=(b&127)<<(7*i++)}while(b&128&&i<2);let z=0;i=0;do{b=d[p++];z|=(b&127)<<(7*i++)}while(b&128&&i<4);return {t,z,b:p,e:p+z}},
+  u32:(d,p)=>(d[p]|d[p+1]<<8|d[p+2]<<16|d[p+3]<<24)>>>0,
+  f64(d,p){return new DataView(d.buffer,d.byteOffset+p,8).getFloat64(0,true)},
+  rk(d,p){const v=XB.u32(d,p);let n;if(v&2){n=(v|0)>>2}else{const b=new Uint8Array(8),dv=new DataView(b.buffer);dv.setUint32(4,v&0xFFFFFFFC,true);n=dv.getFloat64(0,true)}return v&1?n/100:n},
+  wstr(d,p){const n=XB.u32(d,p);if(n===0xFFFFFFFF)return {s:null,e:p+4};let s="";for(let i=0;i<n;i++)s+=String.fromCharCode(d[p+4+2*i]|d[p+5+2*i]<<8);return {s,e:p+4+2*n}}
+};
+async function chReadBin(buf){const zip=await JSZip.loadAsync(buf),get=p=>zip.file(p);
+  if(!get("xl/workbook.bin"))throw new Error("This .xlsb could not be read.");
+  const wb=new Uint8Array(await get("xl/workbook.bin").async("uint8array")),rels=await get("xl/_rels/workbook.bin.rels").async("string");
+  const sheets=[];for(let p=0;p<wb.length;){const r=XB.rec(wb,p);if(r.t===156){const id=XB.wstr(wb,r.b+8),nm=XB.wstr(wb,id.e);sheets.push({rid:id.s,name:nm.s})}p=r.e}
+  const aio=sheets.find(x=>Core.key(x.name)==="aio");if(!aio)throw new Error(`No sheet named AIO. Sheets: ${sheets.map(x=>x.name).join(", ")}.`);
+  const rel=[...rels.matchAll(/<Relationship\b[^>]*>/g)].map(m=>m[0]).find(r=>r.includes(`Id="${aio.rid}"`));let path=(rel.match(/Target="([^"]*)"/)||[])[1];path=path.startsWith("/")?path.slice(1):"xl/"+path.replace(/^\.\//,"");
+  const ss=[];if(get("xl/sharedStrings.bin")){const d=await get("xl/sharedStrings.bin").async("uint8array");for(let p=0;p<d.length;){const r=XB.rec(d,p);if(r.t===19)ss.push(XB.wstr(d,r.b+1).s);p=r.e}}
+  const bin=await get(path).async("uint8array"),rows=new Map();let row=-1,cells=null;
+  for(let p=0;p<bin.length;){const r=XB.rec(bin,p),b=r.b;
+    if(r.t===0){row=XB.u32(bin,b)+1;cells=row>=4?new Map():null;if(cells)rows.set(row,cells)}
+    else if(cells&&r.t>=2&&r.t<=11){const col=XB.u32(bin,b)+1;let v=null;
+      switch(r.t){case 2:v=XB.rk(bin,b+8);break;case 4:case 10:v=!!bin[b+8];break;case 5:case 9:v=XB.f64(bin,b+8);break;case 7:v=ss[XB.u32(bin,b+8)];break;case 6:case 8:v=XB.wstr(bin,b+8).s;break}
+      if(v!=null)cells.set(col,v)}
+    p=r.e}
+  return chModel({zip,path,bin,kind:"xlsb"},rows)}
+/* rewrite the order cells: plain numbers; the first cell of a shared-formula group keeps a formula (=value) so the cells below keep theirs */
+function chPatchBin(bin,targets){const want=new Map();targets.forEach((v,ref)=>{const m=ref.match(/^([A-Z]+)(\d+)$/);want.set((+m[2]-1)+":"+(CHN.colNum(m[1])-1),v)});
+  const parts=[];let last=0,row=-1,n=0,kept=0,size=0;
+  const put=a=>{parts.push(a);size+=a.length};
+  for(let p=0;p<bin.length;){const r=XB.rec(bin,p),b=r.b;
+    if(r.t===0)row=XB.u32(bin,b);
+    else if(r.t>=1&&r.t<=11){const k=row+":"+XB.u32(bin,b);if(want.has(k)){const v=+want.get(k);let master=false;
+        if(r.t>=8){let off=r.t===9?16:r.t===8?XB.wstr(bin,b+8).e-b:9;off+=2;const cce=XB.u32(bin,b+off);master=cce>=5&&bin[b+off+4]===1&&XB.u32(bin,b+off+5)===row}
+        put(bin.subarray(last,p));let out;
+        if(master){const grbit=r.t===9?bin.subarray(b+16,b+18):new Uint8Array(2);out=new Uint8Array(2+35);const dv=new DataView(out.buffer);out[0]=9;out[1]=35;out.set(bin.subarray(b,b+8),2);dv.setFloat64(10,v,true);out.set(grbit,18);dv.setUint32(20,9,true);out[24]=0x1F;dv.setFloat64(25,v,true);dv.setUint32(33,0,true);kept++}
+        else{out=new Uint8Array(2+16);out[0]=5;out[1]=16;out.set(bin.subarray(b,b+8),2);new DataView(out.buffer).setFloat64(10,v,true)}
+        put(out);last=r.e;n++}}
+    p=r.e}
+  put(bin.subarray(last));const res=new Uint8Array(size);let o=0;parts.forEach(a=>{res.set(a,o);o+=a.length});return {bin:res,n,kept}}
+async function chBuildBin(M,targets){const P=chPatchBin(M.bin,targets),zip=M.zip;zip.file(M.path,P.bin);
+  const relp=M.path.replace(/([^/]+)$/,"_rels/$1.rels");let ct=await zip.file("[Content_Types].xml").async("string");
+  /* the sheet's binary index holds byte offsets that no longer match: drop it (Excel rebuilds it); same for the calculation chain */
+  if(zip.file(relp)){let rl=await zip.file(relp).async("string");const bi=[...rl.matchAll(/<Relationship\b[^>]*xlBinaryIndex[^>]*\/>/g)];
+    bi.forEach(m=>{const tg=(m[0].match(/Target="([^"]*)"/)||[])[1];const full=M.path.replace(/[^/]+$/,"")+tg.replace(/^\.\//,"");zip.remove(full);ct=ct.replace(new RegExp(`<Override[^>]*PartName="/${full.replace(/[.*+?^${}()|[\]\\]/g,"\\$&")}"[^>]*/>`),"");rl=rl.replace(m[0],"")});
+    zip.file(relp,rl)}
+  if(zip.file("xl/calcChain.bin")){zip.remove("xl/calcChain.bin");ct=ct.replace(/<Override[^>]*calcChain[^>]*\/>/g,"");const wr=await zip.file("xl/_rels/workbook.bin.rels").async("string");zip.file("xl/_rels/workbook.bin.rels",wr.replace(/<Relationship[^>]*calcChain[^>]*\/>/g,""))}
+  zip.file("[Content_Types].xml",ct);
+  /* recalculate everything when Excel opens the file (BrtCalcProp: fFullCalcOnLoad) */
+  const wb=new Uint8Array(await zip.file("xl/workbook.bin").async("uint8array"));for(let p=0;p<wb.length;){const r=XB.rec(wb,p);if(r.t===157&&r.z>=26){wb[r.b+24]|=1}p=r.e}zip.file("xl/workbook.bin",wb);
+  const out=await zip.generateAsync({type:"uint8array",compression:"DEFLATE",compressionOptions:{level:6}});return {buf:out,n:P.n,promoted:P.kept}}
 
 /* ---------- Chennai ordering tab ---------- */
 const CHN_DEPOTS=["Chen2","Coimbtr","Bang'lor","Hyd' bad","Cochin","Ahm'bad","Man'Dip","Pune","Bhiwandi","Ghaz'bad","Gurgaon","Jaipur","Lucknow","Ludhiana","Delhi","Guwahati","Patna","Cuttack","Kolkata"];
@@ -2187,12 +2239,12 @@ function viewChennai(){const adm=S.sess.canAdmin,M=S.chm,R=S.chr,tr=chTransit(),
     <li>Chennai first <b>holds 80% of its MBQ + its total open PO</b> (Ecom + MT); only the rest goes to the depots. MBQ = monthly forecast of all channels (GT, GT-Agaro, AVT, MT, MnCC, Ecom, Retail, FK-Minutes).</li>
     <li>Each depot needs <b>total open PO + 30% to 50% of its MBQ − its stock</b> (Phy+Trans). The % goes up with the Chennai → depot transit days: shortest transit 30%, longest 50%.</li>
     <li>When Chennai stock is short: <b>MT open PO first</b>; then <b>Ecom open PO, oldest PO first</b> (PO dates from the Ecom open PO upload) — a depot whose stock already covers 60% of its Ecom PO is left out of Ecom and of the balance for it; then the <b>balance, longest transit first</b>.</li>
-    <li>The order goes into each depot's <b>Order In Pcs</b> column. Where there is no order, the cell keeps its formula. Formulas, formatting and groups stay as they are; Excel recalculates on opening.</li></ol>`;
+    <li>The order goes into each depot's <b>Order In Pcs</b> column. Where there is no order, the cell keeps its formula. Formulas, formatting, groups and freeze panes stay as they are; Excel recalculates on opening. The first cell of a block of copied formulas gets its order as “=number”, so the formulas below it keep working.</li></ol>`;
   const trT=`<div class="panel pad"><h2>Chennai → depot transit days</h2><p class="muted">${adm?"Change the days and press Save. ":""}${S.chT?"":"Not saved yet: these are the depot transit days from Settings. "}Order % = 30% at ${n0.format(tmin)} days up to 50% at ${n0.format(tmax)} days.</p>
     <div class="hscroll"><table style="min-width:0"><thead><tr><th>Depot (as in AIO)</th><th class="n">Transit days</th><th class="n">% of MBQ</th></tr></thead><tbody>${names.map(n=>`<tr><td>${esc(n)}</td><td class="n">${adm?`<input type="number" class="d" min="0" step="1" data-cht="${esc(n)}" value="${esc(tr[n])}" aria-label="Transit days ${esc(n)}">`:n0.format(tr[n])}</td><td class="n">${n0.format(p(tr[n]))}%</td></tr>`).join("")}</tbody></table></div>
     ${adm?`<div class="bar"><button class="btn pri" data-act="chtsave">Save transit days</button></div>`:""}</div>`;
-  const up=`<div class="panel pad"><h2>All India Order Run</h2><p class="muted">Open the run in Excel and <b>Save As → Excel Workbook (.xlsx)</b>, then upload that file here. The file stays on this computer; nothing is stored online. You get the same file back with the Chennai orders filled in.</p>
-    <div class="bar"><button class="btn pri" data-act="chup">${M?"Upload another file":"Upload the order run (.xlsx)"}</button>${M?`<span class="muted">${esc(S.chFile||"")} · ${n0.format(M.items.length)} items · ${M.blocks.length-1} depots</span>`:""}</div><div id="chMsg">${S.chMsg||""}</div></div>`;
+  const up=`<div class="panel pad"><h2>All India Order Run</h2><p class="muted">Upload the All India Order Run as it is (<b>.xlsb</b>, or .xlsx). The file stays on this computer; nothing is stored online. You get the same file back, in the same format, with the Chennai orders filled in; formulas, formatting, groups and freeze panes stay as they are.</p>
+    <div class="bar"><button class="btn pri" data-act="chup">${M?"Upload another file":"Upload the order run"}</button>${M?`<span class="muted">${esc(S.chFile||"")} · ${n0.format(M.items.length)} items · ${M.blocks.length-1} depots</span>`:""}</div><div id="chMsg">${S.chMsg||""}</div></div>`;
   if(!M||!R)return `<div class="dgrid"><div class="full">${up}</div><div class="panel pad">${rules}</div>${trT}</div>`;
   const rs=R.res.filter(x=>!x.skip),tot=(f)=>rs.reduce((a,x)=>a+f(x),0),dep=R.deps.map((b,j)=>{let q=0,n=0,mt=0,ec=0,bal=0,req=0;rs.forEach(x=>{const o=x.D[j];req+=o.req;if(o.give>0){q+=o.give;n++;mt+=o.mtG;ec+=o.ecG;bal+=o.balG}});return {b,t:R.T[j],q,n,mt,ec,bal,req}});
   const short=rs.filter(x=>x.short);
@@ -2203,17 +2255,16 @@ function viewChennai(){const adm=S.sess.canAdmin,M=S.chm,R=S.chr,tr=chTransit(),
   const dt=`<div class="panel"><div class="scroll"><table><thead><tr><th>Depot</th><th class="n">Transit</th><th class="n">% of MBQ</th><th class="n">Requirement</th><th class="n">Order (pcs)</th><th class="n">For MT PO</th><th class="n">For Ecom PO</th><th class="n">Balance</th><th class="n">Items</th></tr></thead><tbody>
     ${dep.map(d=>`<tr><td>${esc(d.b.name)}</td><td class="n">${n0.format(d.t)}</td><td class="n">${n0.format(p(d.t))}%</td><td class="n">${nq.format(d.req)}</td><td class="n"><b>${nq.format(d.q)}</b></td><td class="n">${nq.format(d.mt)}</td><td class="n">${nq.format(d.ec)}</td><td class="n">${nq.format(d.bal)}</td><td class="n">${n0.format(d.n)}</td></tr>`).join("")}
     <tr><td><b>Total</b></td><td></td><td></td><td class="n"><b>${nq.format(dep.reduce((a,d)=>a+d.req,0))}</b></td><td class="n"><b>${nq.format(dep.reduce((a,d)=>a+d.q,0))}</b></td><td class="n"><b>${nq.format(dep.reduce((a,d)=>a+d.mt,0))}</b></td><td class="n"><b>${nq.format(dep.reduce((a,d)=>a+d.ec,0))}</b></td><td class="n"><b>${nq.format(dep.reduce((a,d)=>a+d.bal,0))}</b></td><td class="n"><b>${n0.format(dep.reduce((a,d)=>a+d.n,0))}</b></td></tr></tbody></table></div></div>`;
-  const dl=`<div class="bar"><button class="btn pri" data-act="chdl">Download the order run with Chennai orders (.xlsx)</button><button class="btn" data-act="chdet">Download detail (Excel)</button></div>`;
+  const dl=`<div class="bar"><button class="btn pri" data-act="chdl">Download the order run with Chennai orders (${M.kind==="xlsb"?".xlsb":".xlsx"})</button><button class="btn" data-act="chdet">Download detail (Excel)</button></div>`;
   return `<div class="dgrid"><div class="full">${up}</div><div class="full">${kp}${dl}</div><div class="full">${dt}</div><div class="panel pad">${rules}</div>${trT}</div>`}
 async function chUpload(f){S.chMsg="";S.chm=null;S.chr=null;S.chFile=f.name;
-  if(/\.xlsb$/i.test(f.name)){S.chMsg=`<p class="notice">This is an .xlsb file. Open it in Excel and use <b>File → Save As → Excel Workbook (.xlsx)</b>, then upload the .xlsx. (A web page cannot rewrite .xlsb without losing formatting and groups.)</p>`;render();return}
   S.chMsg=`<p class="muted">Reading ${esc(f.name)}… a big file takes up to a minute.</p>`;render();
-  try{await loadJSZip();const M=await chRead(await f.arrayBuffer());S.chm=M;chRun();S.chMsg="";render()}
+  try{if(!/\.(xlsb|xlsx|xlsm)$/i.test(f.name))throw new Error("Upload the order run as .xlsb or .xlsx.");await loadJSZip();const buf=await f.arrayBuffer(),M=/\.xlsb$/i.test(f.name)?await chReadBin(buf):await chRead(buf);S.chm=M;chRun();S.chMsg="";render()}
   catch(e){console.error(e);S.chMsg=`<p class="notice">${esc(e&&e.message||"The file could not be read.")}</p>`;render()}}
 async function chDownload(btn){const M=S.chm,R=S.chr;if(!M||!R)return;btn.disabled=true;const t=btn.textContent;btn.textContent="Preparing the file…";
   try{const targets=new Map();R.res.forEach(x=>{if(x.skip)return;x.D.forEach(o=>{if(o.give>0)targets.set(CHN.colStr(o.b.order)+x.it.r,o.give)})});
-    const out=await chBuild(M,targets),name=(S.chFile||"Order run.xlsx").replace(/\.xlsx$/i,"")+` - Chennai ordering ${stamp()}.xlsx`;
-    S.chMsg=`<p><span class="pill ok">Done</span> ${n0.format(out.n)} order cells filled${out.promoted?` (${out.promoted} shared formulas moved down one cell to keep them working)`:""}.</p>`;
+    const out=await chBuild(M,targets),ext=M.kind==="xlsb"?".xlsb":".xlsx",name=(S.chFile||"Order run"+ext).replace(/\.(xlsb|xlsx|xlsm)$/i,"")+` - Chennai ordering ${stamp()}${ext}`;
+    S.chMsg=`<p><span class="pill ok">Done</span> ${n0.format(out.n)} order cells filled${out.promoted?` (${out.promoted} of them hold their order as “=number”, so the formulas below them keep working)`:""}.</p>`;
     await Store.saveFile(name,out.buf);toast("File saved.")}
   catch(e){console.error(e);toast(e&&e.message?e.message:"The file could not be made.")}
   finally{btn.disabled=false;btn.textContent=t;render()}}
