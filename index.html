@@ -2163,14 +2163,15 @@ function chPatch(xml,targets){const masters=new Map();
     const w=want.get(ref);if(w&&body&&new RegExp(`<f t="shared"[^>]*si="${w.si}"`).test(body))return all.replace(/<f t="shared"[^>]*?si="\d+"[^>]*?(\/>|>[\s\S]*?<\/f>)/,`<f t="shared" ref="${w.ref}" si="${w.si}">${w.f}</f>`);
     return all});
   return {xml:xml2,n,promoted:promote.size}}
-async function chBuild(M,targets){if(M.kind==="xlsb")return chBuildBin(M,targets);const P=chPatch(M.xml,targets),zip=M.zip;zip.file(M.path,P.xml);
+async function chBuild(M,targets){if(M.kind==="xlsb")return chBuildBin(M,targets);const P=chPatch(M.xml,targets),zip=M.zip;zip.file(M.path,P.xml,{createFolders:false});
   /* Excel rebuilds its calculation chain and recalculates everything on opening */
   if(zip.file("xl/calcChain.xml")){zip.remove("xl/calcChain.xml");
-    const ct=await zip.file("[Content_Types].xml").async("string");zip.file("[Content_Types].xml",ct.replace(/<Override[^>]*calcChain[^>]*\/>/g,""));
+    const ct=await zip.file("[Content_Types].xml").async("string");zip.file("[Content_Types].xml",ct.replace(/<Override[^>]*calcChain[^>]*\/>/g,""),{createFolders:false});
     const rl=await zip.file("xl/_rels/workbook.xml.rels").async("string");zip.file("xl/_rels/workbook.xml.rels",rl.replace(/<Relationship[^>]*calcChain[^>]*\/>/g,""))}
   let wb=await zip.file("xl/workbook.xml").async("string");
   wb=/<calcPr\b/.test(wb)?wb.replace(/<calcPr\b([^>]*?)(\/?)>/,(a,at,sl)=>`<calcPr${at.replace(/\s*fullCalcOnLoad="[^"]*"/,"")} fullCalcOnLoad="1"${sl}>`):wb.replace("</workbook>",`<calcPr fullCalcOnLoad="1"/></workbook>`);
-  zip.file("xl/workbook.xml",wb);
+  zip.file("xl/workbook.xml",wb,{createFolders:false});
+  Object.keys(zip.files).forEach(k=>{const f=zip.files[k];if(f&&f.dir)delete zip.files[k]});  /* no folder entries: Excel's own files have none */
   const out=await zip.generateAsync({type:"uint8array",compression:"DEFLATE",compressionOptions:{level:6}});return {buf:out,n:P.n,promoted:P.promoted}}
 
 /* ---------- .xlsb: read the AIO sheet's cached values and write order values back into the binary sheet ---------- */
@@ -2197,29 +2198,30 @@ async function chReadBin(buf){const zip=await JSZip.loadAsync(buf),get=p=>zip.fi
     p=r.e}
   return chModel({zip,path,bin,kind:"xlsb"},rows)}
 /* rewrite the order cells: plain numbers; the first cell of a shared-formula group keeps a formula (=value) so the cells below keep theirs */
-function chPatchBin(bin,targets){const want=new Map();targets.forEach((v,ref)=>{const m=ref.match(/^([A-Z]+)(\d+)$/);want.set((+m[2]-1)+":"+(CHN.colNum(m[1])-1),v)});
+function chPatchBin(bin,targets,allConst){const want=new Map();targets.forEach((v,ref)=>{const m=ref.match(/^([A-Z]+)(\d+)$/);want.set((+m[2]-1)+":"+(CHN.colNum(m[1])-1),v)});
   const parts=[];let last=0,row=-1,n=0,kept=0,size=0;
   const put=a=>{parts.push(a);size+=a.length};
   for(let p=0;p<bin.length;){const r=XB.rec(bin,p),b=r.b;
     if(r.t===0)row=XB.u32(bin,b);
     else if(r.t>=1&&r.t<=11){const k=row+":"+XB.u32(bin,b);if(want.has(k)){const v=+want.get(k);let master=false;
-        if(r.t>=8){let off=r.t===9?16:r.t===8?XB.wstr(bin,b+8).e-b:9;off+=2;const cce=XB.u32(bin,b+off);master=cce>=5&&bin[b+off+4]===1&&XB.u32(bin,b+off+5)===row}
+        if(r.t>=8){let off=r.t===9?16:r.t===8?XB.wstr(bin,b+8).e-b:9;off+=2;const cce=XB.u32(bin,b+off);master=allConst||(cce>=5&&bin[b+off+4]===1&&XB.u32(bin,b+off+5)===row)}
         put(bin.subarray(last,p));let out;
         if(master){const grbit=r.t===9?bin.subarray(b+16,b+18):new Uint8Array(2);out=new Uint8Array(2+35);const dv=new DataView(out.buffer);out[0]=9;out[1]=35;out.set(bin.subarray(b,b+8),2);dv.setFloat64(10,v,true);out.set(grbit,18);dv.setUint32(20,9,true);out[24]=0x1F;dv.setFloat64(25,v,true);dv.setUint32(33,0,true);kept++}
         else{out=new Uint8Array(2+16);out[0]=5;out[1]=16;out.set(bin.subarray(b,b+8),2);new DataView(out.buffer).setFloat64(10,v,true)}
         put(out);last=r.e;n++}}
     p=r.e}
   put(bin.subarray(last));const res=new Uint8Array(size);let o=0;parts.forEach(a=>{res.set(a,o);o+=a.length});return {bin:res,n,kept}}
-async function chBuildBin(M,targets){const P=chPatchBin(M.bin,targets),zip=M.zip;zip.file(M.path,P.bin);
+async function chBuildBin(M,targets){const P=chPatchBin(M.bin,targets),zip=M.zip;zip.file(M.path,P.bin,{createFolders:false});
   const relp=M.path.replace(/([^/]+)$/,"_rels/$1.rels");let ct=await zip.file("[Content_Types].xml").async("string");
   /* the sheet's binary index holds byte offsets that no longer match: drop it (Excel rebuilds it); same for the calculation chain */
   if(zip.file(relp)){let rl=await zip.file(relp).async("string");const bi=[...rl.matchAll(/<Relationship\b[^>]*xlBinaryIndex[^>]*\/>/g)];
     bi.forEach(m=>{const tg=(m[0].match(/Target="([^"]*)"/)||[])[1];const full=M.path.replace(/[^/]+$/,"")+tg.replace(/^\.\//,"");zip.remove(full);ct=ct.replace(new RegExp(`<Override[^>]*PartName="/${full.replace(/[.*+?^${}()|[\]\\]/g,"\\$&")}"[^>]*/>`),"");rl=rl.replace(m[0],"")});
     zip.file(relp,rl)}
   if(zip.file("xl/calcChain.bin")){zip.remove("xl/calcChain.bin");ct=ct.replace(/<Override[^>]*calcChain[^>]*\/>/g,"");const wr=await zip.file("xl/_rels/workbook.bin.rels").async("string");zip.file("xl/_rels/workbook.bin.rels",wr.replace(/<Relationship[^>]*calcChain[^>]*\/>/g,""))}
-  zip.file("[Content_Types].xml",ct);
+  zip.file("[Content_Types].xml",ct,{createFolders:false});
   /* recalculate everything when Excel opens the file (BrtCalcProp: fFullCalcOnLoad) */
-  const wb=new Uint8Array(await zip.file("xl/workbook.bin").async("uint8array"));for(let p=0;p<wb.length;){const r=XB.rec(wb,p);if(r.t===157&&r.z>=26){wb[r.b+24]|=1}p=r.e}zip.file("xl/workbook.bin",wb);
+  const wb=new Uint8Array(await zip.file("xl/workbook.bin").async("uint8array"));for(let p=0;p<wb.length;){const r=XB.rec(wb,p);if(r.t===157&&r.z>=26){wb[r.b+24]|=1}p=r.e}zip.file("xl/workbook.bin",wb,{createFolders:false});
+  Object.keys(zip.files).forEach(k=>{const f=zip.files[k];if(f&&f.dir)delete zip.files[k]});  /* no folder entries: Excel's own files have none */
   const out=await zip.generateAsync({type:"uint8array",compression:"DEFLATE",compressionOptions:{level:6}});return {buf:out,n:P.n,promoted:P.kept}}
 
 /* ---------- Chennai ordering tab ---------- */
