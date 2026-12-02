@@ -2198,19 +2198,58 @@ async function chReadBin(buf){const zip=await JSZip.loadAsync(buf),get=p=>zip.fi
     p=r.e}
   return chModel({zip,path,bin,kind:"xlsb"},rows)}
 /* rewrite the order cells: plain numbers; the first cell of a shared-formula group keeps a formula (=value) so the cells below keep theirs */
-function chPatchBin(bin,targets,allConst){const want=new Map();targets.forEach((v,ref)=>{const m=ref.match(/^([A-Z]+)(\d+)$/);want.set((+m[2]-1)+":"+(CHN.colNum(m[1])-1),v)});
-  const parts=[];let last=0,row=-1,n=0,kept=0,size=0;
-  const put=a=>{parts.push(a);size+=a.length};
+/* write order values the way Excel does when you type over cells of a copied (shared) formula:
+   the order cells become plain numbers, and each shared-formula block is split around them,
+   so every remaining block again starts with its own first cell and the cells below point to it */
+function chPatchBin(bin,targets){const want=new Map();targets.forEach((v,ref)=>{const m=ref.match(/^([A-Z]+)(\d+)$/);want.set((+m[2]-1)+":"+(CHN.colNum(m[1])-1),+v)});
+  const tcols=new Set([...want.keys()].map(k=>+k.split(":")[1]));
+  /* pass 1: shared-formula blocks in the order columns that contain an order cell */
+  const blocks=new Map(),own=new Set();let row=-1,lastCell=null;   /* key "row:col" of the block's first cell -> block */
   for(let p=0;p<bin.length;){const r=XB.rec(bin,p),b=r.b;
     if(r.t===0)row=XB.u32(bin,b);
-    else if(r.t>=1&&r.t<=11){const k=row+":"+XB.u32(bin,b);if(want.has(k)){const v=+want.get(k);let master=false;
-        if(r.t>=8){let off=r.t===9?16:r.t===8?XB.wstr(bin,b+8).e-b:9;off+=2;const cce=XB.u32(bin,b+off);master=allConst||(cce>=5&&bin[b+off+4]===1&&XB.u32(bin,b+off+5)===row)}
-        put(bin.subarray(last,p));let out;
-        if(master){const grbit=r.t===9?bin.subarray(b+16,b+18):new Uint8Array(2);out=new Uint8Array(2+35);const dv=new DataView(out.buffer);out[0]=9;out[1]=35;out.set(bin.subarray(b,b+8),2);dv.setFloat64(10,v,true);out.set(grbit,18);dv.setUint32(20,9,true);out[24]=0x1F;dv.setFloat64(25,v,true);dv.setUint32(33,0,true);kept++}
-        else{out=new Uint8Array(2+16);out[0]=5;out[1]=16;out.set(bin.subarray(b,b+8),2);new DataView(out.buffer).setFloat64(10,v,true)}
-        put(out);last=r.e;n++}}
+    else if(r.t>=1&&r.t<=11){const col=XB.u32(bin,b);lastCell={row,col};
+      if(tcols.has(col)&&r.t>=8){let off=r.t===9?16:r.t===8?XB.wstr(bin,b+8).e-b:9;off+=2;if(!(XB.u32(bin,b+off)>=5&&bin[b+off+4]===1))own.add(row+":"+col)}}
+    else if(r.t===427&&lastCell&&tcols.has(lastCell.col)){const r1=XB.u32(bin,b),r2=XB.u32(bin,b+4),c1=XB.u32(bin,b+8),c2=XB.u32(bin,b+12);
+      if(c1===c2&&c1===lastCell.col){let hit=false;for(let x=r1;x<=r2&&!hit;x++)if(want.has(x+":"+c1))hit=true;
+        if(hit)blocks.set(r1+":"+c1,{r1,r2,c:c1,f:bin.slice(b+16,r.e)})}}
     p=r.e}
-  put(bin.subarray(last));const res=new Uint8Array(size);let o=0;parts.forEach(a=>{res.set(a,o);o+=a.length});return {bin:res,n,kept}}
+  /* for every cell of a split block: the first row of its new block (or null when the cell is an order cell) */
+  const runOf=new Map(),newMasters=new Map();
+  const stop=k=>want.has(k)||own.has(k);
+  blocks.forEach(B=>{let a=null;for(let x=B.r1;x<=B.r2;x++){const k=x+":"+B.c;if(stop(k)){a=null;continue}if(a===null){a=x;let e=x;while(e+1<=B.r2&&!stop((e+1)+":"+B.c))e++;newMasters.set(k,{a:x,e,f:B.f,c:B.c})}runOf.set(k,a)}});
+  const shrRec=M=>{const body=new Uint8Array(16+M.f.length),dv=new DataView(body.buffer);dv.setUint32(0,M.a,true);dv.setUint32(4,M.e,true);dv.setUint32(8,M.c,true);dv.setUint32(12,M.c,true);body.set(M.f,16);return XB.mk(427,body)};
+  const parts=[];let last=0,n=0,split=0,size=0;const put=a=>{parts.push(a);size+=a.length};row=-1;lastCell=null;
+  for(let p=0;p<bin.length;){const r=XB.rec(bin,p),b=r.b;
+    if(r.t===0){row=XB.u32(bin,b)}
+    else if(r.t>=1&&r.t<=11){const col=XB.u32(bin,b),k=row+":"+col;lastCell={row,col};
+      if(want.has(k)){put(bin.subarray(last,p));const body=new Uint8Array(16);body.set(bin.subarray(b,b+8));new DataView(body.buffer).setFloat64(8,want.get(k),true);put(XB.mk(5,body));last=r.e;n++}
+      else if(runOf.has(k)&&r.t>=8){/* a formula cell of a split block: point it at the first cell of its new block */
+        const a=runOf.get(k),M=newMasters.get(k);let vEnd=r.t===9?16:r.t===8?XB.wstr(bin,b+8).e-b:9;vEnd+=2;
+        const one=M&&M.e===M.a?chOwnFormula(M.f,M.a,M.c):null;let body;
+        if(one){body=new Uint8Array(vEnd+one.length);body.set(bin.subarray(b,b+vEnd));body.set(one,vEnd)}   /* a lone cell gets its own formula, as Excel stores it */
+        else{body=new Uint8Array(vEnd+4+5+4);const dv=new DataView(body.buffer);body.set(bin.subarray(b,b+vEnd));dv.setUint32(vEnd,5,true);body[vEnd+4]=1;dv.setUint32(vEnd+5,a,true);dv.setUint32(vEnd+9,0,true)}
+        put(bin.subarray(last,p));put(XB.mk(r.t,body));if(M&&!one){put(shrRec(M));split++}last=r.e}}
+    else if(r.t===427&&lastCell&&blocks.has(lastCell.row+":"+lastCell.col)){put(bin.subarray(last,p));last=r.e}   /* the old block definition is replaced by the new ones */
+    p=r.e}
+  put(bin.subarray(last));const res=new Uint8Array(size);let o=0;parts.forEach(a=>{res.set(a,o);o+=a.length});return {bin:res,n,kept:split}}
+XB.mk=(t,body)=>{const h=[];let v=t;do{let x=v&127;v>>=7;if(v)x|=128;h.push(x)}while(v&&h.length<2);let z=body.length;do{let x=z&127;z>>>=7;if(z)x|=128;h.push(x)}while(z);const o=new Uint8Array(h.length+body.length);o.set(h);o.set(body,h.length);return o};
+
+/* a shared formula (relative references) turned into the formula of one cell (row a, column c); null if it uses something not handled */
+function chOwnFormula(f,a,c){const dv=new DataView(f.buffer,f.byteOffset,f.length),cce=dv.getUint32(0,true);if(cce+8>f.length)return null;
+  const rg=f.slice(4,4+cce),rv=new DataView(rg.buffer);let i=0;
+  const c14=(v,base,rel)=>{if(!rel)return v&0x3FFF;let o=v&0x3FFF;if(o&0x2000)o-=0x4000;return (base+o)&0x3FFF};
+  const fixRow=(at,rel)=>{if(rel)rv.setUint32(at,(a+rv.getInt32(at,true))>>>0,true)};
+  while(i<rg.length){const p=rg[i],base=p<0x20?p:(p&0x1F)|0x20;i++;
+    if(base>=0x03&&base<=0x16)continue;
+    switch(base){case 0x17:i+=2+2*rv.getUint16(i,true);break;case 0x19:{const t=rg[i];i+=t===0x04?3+2*(rv.getUint16(i+1,true)+1):3;break}
+      case 0x1C:case 0x1D:i+=1;break;case 0x1E:i+=2;break;case 0x1F:i+=8;break;case 0x21:i+=2;break;case 0x22:i+=3;break;case 0x23:i+=4;break;
+      case 0x24:case 0x2A:i+=6;break;case 0x25:case 0x2B:i+=12;break;
+      case 0x2C:{const cl=rv.getUint16(i+4,true),rr=!!(cl&0x8000),cr=!!(cl&0x4000);fixRow(i,rr);rv.setUint16(i+4,(cl&0xC000)|c14(cl,c,cr),true);rg[i-1]=p-0x08;i+=6;break}   /* PtgRefN -> PtgRef */
+      case 0x2D:{const c1=rv.getUint16(i+8,true),c2=rv.getUint16(i+10,true);fixRow(i,!!(c1&0x8000));fixRow(i+4,!!(c2&0x8000));
+        rv.setUint16(i+8,(c1&0xC000)|c14(c1,c,!!(c1&0x4000)),true);rv.setUint16(i+10,(c2&0xC000)|c14(c2,c,!!(c2&0x4000)),true);rg[i-1]=p-0x08;i+=12;break}   /* PtgAreaN -> PtgArea */
+      case 0x39:i+=6;break;case 0x3A:case 0x3C:i+=8;break;case 0x3B:case 0x3D:i+=14;break;
+      default:return null}}
+  if(i!==rg.length)return null;const out=new Uint8Array(f.length);out.set(f);out.set(rg,4);return out}
 async function chBuildBin(M,targets){const P=chPatchBin(M.bin,targets),zip=M.zip;zip.file(M.path,P.bin,{createFolders:false});
   const relp=M.path.replace(/([^/]+)$/,"_rels/$1.rels");let ct=await zip.file("[Content_Types].xml").async("string");
   /* the sheet's binary index holds byte offsets that no longer match: drop it (Excel rebuilds it); same for the calculation chain */
@@ -2223,7 +2262,6 @@ async function chBuildBin(M,targets){const P=chPatchBin(M.bin,targets),zip=M.zip
   const wb=new Uint8Array(await zip.file("xl/workbook.bin").async("uint8array"));for(let p=0;p<wb.length;){const r=XB.rec(wb,p);if(r.t===157&&r.z>=26){wb[r.b+24]|=1}p=r.e}zip.file("xl/workbook.bin",wb,{createFolders:false});
   Object.keys(zip.files).forEach(k=>{const f=zip.files[k];if(f&&f.dir)delete zip.files[k]});  /* no folder entries: Excel's own files have none */
   const out=await zip.generateAsync({type:"uint8array",compression:"DEFLATE",compressionOptions:{level:6}});return {buf:out,n:P.n,promoted:P.kept}}
-
 /* ---------- Chennai ordering tab ---------- */
 const CHN_DEPOTS=["Chen2","Coimbtr","Bang'lor","Hyd' bad","Cochin","Ahm'bad","Man'Dip","Pune","Bhiwandi","Ghaz'bad","Gurgaon","Jaipur","Lucknow","Ludhiana","Delhi","Guwahati","Patna","Cuttack","Kolkata"];
 function loadJSZip(){if(window.JSZip)return Promise.resolve();return new Promise((ok,no)=>{const s=document.createElement("script");s.src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js";s.onload=()=>ok();s.onerror=()=>no(new Error("The zip reader did not load. Check the internet connection and try again."));document.head.appendChild(s)})}
@@ -2266,7 +2304,7 @@ async function chUpload(f){S.chMsg="";S.chm=null;S.chr=null;S.chFile=f.name;
 async function chDownload(btn){const M=S.chm,R=S.chr;if(!M||!R)return;btn.disabled=true;const t=btn.textContent;btn.textContent="Preparing the file…";
   try{const targets=new Map();R.res.forEach(x=>{if(x.skip)return;x.D.forEach(o=>{if(o.give>0)targets.set(CHN.colStr(o.b.order)+x.it.r,o.give)})});
     const out=await chBuild(M,targets),ext=M.kind==="xlsb"?".xlsb":".xlsx",name=(S.chFile||"Order run"+ext).replace(/\.(xlsb|xlsx|xlsm)$/i,"")+` - Chennai ordering ${stamp()}${ext}`;
-    S.chMsg=`<p><span class="pill ok">Done</span> ${n0.format(out.n)} order cells filled${out.promoted?` (${out.promoted} of them hold their order as “=number”, so the formulas below them keep working)`:""}.</p>`;
+    S.chMsg=`<p><span class="pill ok">Done</span> ${n0.format(out.n)} order cells filled with plain numbers; every other cell keeps its formula.</p>`;
     await Store.saveFile(name,out.buf);toast("File saved.")}
   catch(e){console.error(e);toast(e&&e.message?e.message:"The file could not be made.")}
   finally{btn.disabled=false;btn.textContent=t;render()}}
