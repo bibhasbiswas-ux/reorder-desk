@@ -200,7 +200,7 @@ textarea{width:100%;min-height:200px;font:12.5px var(--mono);background:var(--su
   <div class="filt" id="filt" hidden></div>
   <main id="view"></main>
 </div>
-<input type="file" id="file" accept=".xlsx,.xlsm,.xls,.csv" hidden><input type="file" id="ssfile" accept=".xlsx,.xls,.csv" hidden><input type="file" id="mailfile" accept=".xlsx,.xls,.csv" hidden>
+<input type="file" id="file" accept=".xlsx,.xlsm,.xls,.csv" hidden><input type="file" id="chfile" accept=".xlsx,.xlsm,.xlsb" hidden><input type="file" id="ssfile" accept=".xlsx,.xls,.csv" hidden><input type="file" id="mailfile" accept=".xlsx,.xls,.csv" hidden>
 <dialog id="dlgUp"><div class="dbody"><h2 id="upTitle">Upload</h2><div id="upBody" class="pad" style="padding:0"></div>
   <div class="drow"><button class="btn" id="upDone" data-close>Cancel</button><button class="btn pri" id="upSave" disabled>Save</button></div></div></dialog>
 <dialog id="dlgAsk"><div class="dbody"><h2 id="askTitle">Are you sure?</h2><p id="askText" class="sub"></p>
@@ -865,7 +865,7 @@ function startWatch(){
   w("history",m=>{S.history=m});
   w("podate",m=>{S.raw.podate=m;S.D.podate=Core.merge(m)});
   w("mail",m=>{S.mail=(m.get("list")||{}).people||[]});
-  w("ownerset",m=>{S.repHidden=((m.get("reports")||{}).hidden||[]).map(String)});
+  w("ownerset",m=>{S.chT=(m.get("chtransit")||{}).days||null;if(S.chm)chRun();S.repHidden=((m.get("reports")||{}).hidden||[]).map(String)});
   if(Store.hasTeam&&S.sess.saved)w("members",m=>{S.members=m});
 }
 function stopWatch(){S.unsubs.forEach(u=>{try{u&&u()}catch(_){}});S.unsubs=[];S.got.clear();S.histOn=false;S.hist=null;S.dashCache=null;S.archOn=false;S.arch=null;S.lossOn=false;S.lossErr=false;S.dst=null;S.fst=null;S.pst=null;S.mloss=null;S.dsale=null;S.lossCache=null}
@@ -1149,7 +1149,7 @@ function saveHist(day){const h=S.history.get(day);if(!h)return;const it=S.wD.ite
 function monthGone(){const d=saleDay();return d.getDate()/new Date(d.getFullYear(),d.getMonth()+1,0).getDate()}
 
 /* ---------- views ---------- */
-const TABS=[["home","Home"],["updates","Data upload"],["orders","Orders"],["forecast","Forecast"],["master","Master file"],["reports","Reports"],["loss","MT sale loss"],["dashboard","Dashboard"],["plant","Plant stock"],["history","History"],["send","Send"],["users","Users"],["settings","Settings"]];
+const TABS=[["home","Home"],["updates","Data upload"],["orders","Orders"],["chennai","Chennai ordering"],["forecast","Forecast"],["master","Master file"],["reports","Reports"],["loss","MT sale loss"],["dashboard","Dashboard"],["plant","Plant stock"],["history","History"],["send","Send"],["users","Users"],["settings","Settings"]];
 const ICONS={home:'<path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>',
   updates:'<path d="M12 15V4M7.5 8.5 12 4l4.5 4.5"/><path d="M4 15v3.5A2.5 2.5 0 0 0 6.5 21h11a2.5 2.5 0 0 0 2.5-2.5V15"/>',
   orders:'<path d="M2.5 6h11v10h-11z"/><path d="M13.5 9.5h4l3.5 3.5v3h-7.5"/><circle cx="6.5" cy="17.5" r="1.8"/><circle cx="17" cy="17.5" r="1.8"/>',
@@ -1161,14 +1161,16 @@ const ICONS={home:'<path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 
   history:'<path d="M3.5 12a8.5 8.5 0 1 0 2.5-6"/><path d="M3 4v4.5h4.5M12 7.5V12l3 2"/>',
   send:'<path d="M21.5 2.5 10.5 13.5"/><path d="M21.5 2.5 14.5 21.5l-4-8-8-4z"/>',
   users:'<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20.5a6.5 6.5 0 0 1 13 0"/><path d="M16 4.6a3.5 3.5 0 0 1 0 6.8M21.5 20.5a6.5 6.5 0 0 0-3.8-5.9"/>',
+  chennai:'<circle cx="12" cy="12" r="2.6"/><circle cx="4.5" cy="5.5" r="1.8"/><circle cx="19.5" cy="5.5" r="1.8"/><circle cx="4.5" cy="18.5" r="1.8"/><circle cx="19.5" cy="18.5" r="1.8"/><path d="M9.8 10.3 6 7M14.2 10.3 18 7M9.8 13.7 6 17M14.2 13.7 18 17"/>',
   loss:'<path d="M3 6.5l6 6 4-4 8 8"/><path d="M15 16.5h6v-6"/><path d="M3 20.5h18"/>',
   settings:'<path d="M4 6.5h9M17 6.5h3M4 12h3M11 12h9M4 17.5h11M19 17.5h1"/><circle cx="15" cy="6.5" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="17" cy="17.5" r="2"/>'};
 const icon=k=>`<svg viewBox="0 0 24 24" class="ico" aria-hidden="true">${ICONS[k]||""}</svg>`;
-const NOFILT=new Set(["home","updates","users","settings","history","send","plant"]);
+const NOFILT=new Set(["chennai","home","updates","users","settings","history","send","plant"]);
 function viewHome(){const R=S.res,s=S.sess,ro=!!s.readOnly,today=ORDER.filter(k=>Core.KINDS[k].daily),fresh=today.filter(k=>{const m=S.meta.get(k);return m&&isToday(m.at)}).length;
   const m=k=>S.meta.get(k),upd=k=>m(k)?"Updated "+when(m(k).at):"Not uploaded yet",hm=(m("hsale")||{}).months||[];
   const T={updates:["Upload the item master, forecast, stock, sales, POs, factory files and sales history.",[fresh===today.length?"ok":"warn",`${fresh} of ${today.length} daily files updated today`]],
     orders:["Depot-wise order with cover days, cases, CBM and load.",[R&&R.depots.some(d=>d.cases>0)?"ok":"",R?`${nq.format(R.depots.reduce((a,l)=>a+(CS()?l.cs:l.cases),0))} ${UL()} to order`:"No orders yet"]],
+    chennai:["Orders for every depot from Chennai stock, filled into your All India Order Run file.",["",S.chT?"Transit days saved":"Set the Chennai transit days"]],
     forecast:["Forecast against sale by depot and channel, net of direct sale.",["",upd("forecast")]],
     master:["Every item at every depot: forecast, PO, stock, sale and order.",["",S.DF&&S.DF.items?`${n0.format(S.DF.items.code.length)} final codes`:"No item master yet"]],
     reports:["Coverage, safety stock, Ecom PO, MT pick-up, over consumption and forecast accuracy.",["",`${repVisible().length} reports`]],
@@ -1200,7 +1202,7 @@ function render(){
   let h;
   if(!ready)h=viewGate();
   else if(!loaded())h=`<div class="panel empty"><p>Loading…</p></div>`;
-  else try{h=({loss:viewLossTab,home:viewHome,updates:viewUpdates,orders:viewOrders,forecast:viewForecast,master:viewMaster,reports:viewReports,dashboard:viewDashboard,plant:viewPlant,history:viewHistory,send:viewSend,users:viewUsers,settings:viewSettings}[S.tab]||viewHome)()}
+  else try{h=({chennai:viewChennai,loss:viewLossTab,home:viewHome,updates:viewUpdates,orders:viewOrders,forecast:viewForecast,master:viewMaster,reports:viewReports,dashboard:viewDashboard,plant:viewPlant,history:viewHistory,send:viewSend,users:viewUsers,settings:viewSettings}[S.tab]||viewHome)()}
     catch(e){console.error(e);h=`<div class="panel empty"><h2>This page could not be shown</h2><p>Something in the saved data stopped it. Send this line to the admin:</p><p class="mono muted">${esc(String(e&&e.message||e).slice(0,200))}</p><button class="btn" data-tab="home">Back to Home</button></div>`}
   if(ready)ensureNames([...[...S.meta.values()].map(m=>m.by),...S.activity.keys(),...[...S.history.values()].map(h=>h.by),S.me]);
   $("view").innerHTML=h;addMailButtons();
@@ -2074,6 +2076,153 @@ function saveLoss(){const L=lossData(),show=LR.filter(([k])=>k.startsWith("r")||
   const det=[["Date","Location","Order depot","Final Code","Final Name",`MT loss (${U})`,"Stock date used","Stock at location","Mother depot 1","Mother depot 2","Mother depot stock date (loss − 2 days)","Stock at mother depots","Factory lead days (transit + 2)","Factory check date (loss − lead days)","Transfer order day (Tue/Fri)","Factory stock date used","Factory stock on order day",`DRR (month forecast ÷ ${L.FN.drr})`,`Required days (transit + ${L.FN.review} + safety)`,"Required stock this depot","Open PO this depot","Depot stock date (order day)","Depot stock on order day","Net need this depot (required + open PO − stock)","Net need all depots","Factory availability % (factory stock ÷ net need all depots)","MT forecast (month)",L.ssel==="up"?"MT sale up to loss date":"MT sale (MTD)","MT sale % of forecast",...show.map(([,l])=>l),"Main reason"],
     ...L.lines.slice().sort((a,b)=>a.date<b.date?-1:a.date>b.date?1:a.loc.localeCompare(b.loc)||b.q-a.q).map(o=>[dmy(o.date),o.loc,dn(o.dep),o.code,L.nameOf(o.code),r(o.q),o.sd?dmy(o.sd):"",r(o.ds),o.M1||"",o.M2||"",o.md?dmy(o.md):"",r(o.ms),o.lt,o.fdt?dmy(o.fdt):"",o.od?dmy(o.od):"",o.fd||"",r(o.fs),r(o.drr),o.rdays,r(o.req),r(o.po),o.sdt?dmy(o.sdt):"",r(o.dst),r(o.need),r(o.needAll),o.av==null?"":o.av===Infinity?"":+(o.av*100).toFixed(1),r(o.F),r(o.Sl),o.F?+(o.Sl/o.F*100).toFixed(1):"",...show.map(([k])=>r(o[k])),mainReason(o)])];
   save(`MT sale loss reasons ${monLabel(L.mo)} ${stamp()}.xlsx`,[["Summary",sum],["By location",loc],["By item",item],["By date",date],["Detail",det]])}
+/* ---------- Chennai ordering: orders for every depot from Chennai stock, written into the uploaded All India Order Run (.xlsx) ---------- */
+const CHN={
+  FC:["gt","gtagaro","avt","mt","mnc","mncc","ecom","retail","fkminutes"],   /* forecast columns that make the monthly forecast (MBQ) */
+  ent:s=>String(s).replace(/&lt;/g,"<").replace(/&gt;/g,">").replace(/&quot;/g,'"').replace(/&apos;/g,"'").replace(/&#(\d+);/g,(_,n)=>String.fromCharCode(+n)).replace(/&#x([0-9a-f]+);/gi,(_,n)=>String.fromCharCode(parseInt(n,16))).replace(/&amp;/g,"&"),
+  colNum:s=>{let n=0;for(const ch of s)n=n*26+ch.charCodeAt(0)-64;return n},
+  colStr:n=>{let s="";while(n>0){const m=(n-1)%26;s=String.fromCharCode(65+m)+s;n=Math.floor((n-1)/26)}return s},
+  hk:s=>Core.key(String(s??"").replace(/_+$/,"")),
+  /* block name in the file -> depot id in Settings (for Ecom PO ageing) */
+  depOf(name){const k=Core.key(name),al={chen2:"chennai",chennai:"chennai",coimbtr:"coimbatore",banglor:"bangalore",hydbad:"hyderabad",ahmbad:"ahmedabad",mandip:"mandip",ghazbad:"ghaziabad",mundka:"delhi"};
+    return al[k]||Core.guessDep(name,S.D.cfg)||k}
+};
+/* read the workbook: the AIO sheet, its depot blocks and item rows (cached values) */
+async function chRead(buf){const zip=await JSZip.loadAsync(buf),txt=p=>zip.file(p)?zip.file(p).async("string"):Promise.resolve(null);
+  const wb=await txt("xl/workbook.xml");if(!wb)throw new Error("This is not an Excel .xlsx file.");
+  const rels=await txt("xl/_rels/workbook.xml.rels")||"";
+  const sh=[...wb.matchAll(/<sheet\b[^>]*?name="([^"]*)"[^>]*?r:id="([^"]*)"/g)].map(m=>({name:CHN.ent(m[1]),rid:m[2]}));
+  const aio=sh.find(x=>Core.key(x.name)==="aio");if(!aio)throw new Error(`No sheet named AIO. Sheets: ${sh.map(x=>x.name).join(", ")}.`);
+  const rel=[...rels.matchAll(/<Relationship\b[^>]*>/g)].map(m=>m[0]).find(r=>r.includes(`Id="${aio.rid}"`));
+  let path=(rel.match(/Target="([^"]*)"/)||[])[1];path=path.startsWith("/")?path.slice(1):"xl/"+path.replace(/^\.\//,"");
+  const ssx=await txt("xl/sharedStrings.xml"),ss=[];
+  if(ssx)for(const m of ssx.matchAll(/<si>([\s\S]*?)<\/si>/g))ss.push(CHN.ent([...m[1].matchAll(/<t[^>]*>([\s\S]*?)<\/t>/g)].map(t=>t[1]).join("")));
+  const xml=await zip.file(path).async("string");
+  /* rows: only the values we need */
+  const rows=new Map();
+  for(const rm of xml.matchAll(/<row\b[^>]*?r="(\d+)"[^>]*?(?:\/>|>([\s\S]*?)<\/row>)/g)){const r=+rm[1];if(r<4||!rm[2])continue;const cells=new Map();
+    for(const cm of rm[2].matchAll(/<c r="([A-Z]{1,3})\d+"([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g)){const body=cm[3];if(!body)continue;const t=(cm[2].match(/\bt="([^"]*)"/)||[])[1];
+      let v=null;if(t==="inlineStr"){v=CHN.ent([...body.matchAll(/<t[^>]*>([\s\S]*?)<\/t>/g)].map(x=>x[1]).join(""))}else{const vm=body.match(/<v>([\s\S]*?)<\/v>/);if(!vm)continue;v=t==="s"?ss[+vm[1]]:t==="str"||t==="e"?CHN.ent(vm[1]):t==="b"?vm[1]==="1":+vm[1]}
+      cells.set(CHN.colNum(cm[1]),v)}
+    rows.set(r,cells)}
+  const r4=rows.get(4)||new Map(),r6=rows.get(6)||new Map(),maxC=Math.max(0,...r6.keys(),...r4.keys());
+  /* depot blocks: columns sharing one row-4 name; a block counts when it has "Order In Pcs" */
+  const blocks=[];let cur=null;
+  for(let c=1;c<=maxC;c++){const n=r4.get(c);const name=n==null||n===""?null:String(n).trim();
+    if(name&&cur&&cur.name===name&&c===cur.e+1)cur.e=c;else if(name){cur={name,s:c,e:c};blocks.push(cur)}else cur=null}
+  const out=[];blocks.forEach(b=>{const f={};for(let c=b.s;c<=b.e;c++){const h=CHN.hk(r6.get(c));if(h&&!(h in f))f[h]=c}
+    if(!f.orderinpcs)return;out.push({name:b.name,dep:CHN.depOf(b.name),order:f.orderinpcs,ecom:f.openecompo,mt:f.openmtpo,stock:f.totalstockphytrans,fc:CHN.FC.map(k=>f[k]).filter(Boolean)})});
+  const ch=out.find(b=>Core.key(b.name)==="chennai");if(!ch)throw new Error("No Chennai block with “Order In Pcs” was found in AIO row 4.");
+  const items=[];rows.forEach((cells,r)=>{if(r<7)return;const code=cells.get(1);if(code==null||code==="")return;items.push({r,code:String(code).trim(),name:String(cells.get(2)??""),lot:+cells.get(8)||0,poc:String(cells.get(12)??"").trim(),cells})});
+  return {zip,path,xml,blocks:out,ch,items}}
+
+/* the allocation, item by item */
+function chCompute(M,transit,ageOf){const num=v=>typeof v==="number"&&isFinite(v)?v:+v||0,deps=M.blocks.filter(b=>b!==M.ch);
+  const T=deps.map(b=>num(transit[b.name])),tmin=Math.min(...T),tmax=Math.max(...T),pct=t=>tmax>tmin?0.3+0.2*(t-tmin)/(tmax-tmin):0.4;
+  const res=[];
+  M.items.forEach(it=>{const g=c=>c?num(it.cells.get(c)):0,sum=cs=>cs.reduce((a,c)=>a+g(c),0);
+    const skip=/sukhen/i.test(it.poc);
+    const C={stock:g(M.ch.stock),mbq:sum(M.ch.fc),ec:g(M.ch.ecom),mt:g(M.ch.mt)};C.hold=0.8*C.mbq+C.ec+C.mt;C.avail=Math.max(0,Math.floor(C.stock-C.hold));
+    const D=deps.map((b,j)=>{const t=T[j],p=pct(t),o={b,t,p,mbq:sum(b.fc),ec:g(b.ecom),mt:g(b.mt),st:Math.max(0,g(b.stock)),age:ageOf(b.dep,it.code)};
+      o.req=Math.max(0,Math.ceil(o.ec+o.mt+p*o.mbq-o.st));o.give=0;o.mtG=0;o.ecG=0;o.balG=0;o.ecomOut=false;return o});
+    const need=D.reduce((a,o)=>a+o.req,0);let left=C.avail,short=need>left;
+    if(!skip){
+      if(!short)D.forEach(o=>{o.give=o.req;o.balG=o.req});
+      else{const byT=(a,b)=>b.t-a.t||b.req-a.req,take=(o,q,k)=>{q=Math.max(0,Math.min(Math.floor(q),left,o.req-o.give));o.give+=q;o[k]+=q;left-=q};
+        /* 1. MT open PO not covered by the depot's own stock */
+        D.forEach(o=>{o.stL=o.st;o.mtNeed=Math.max(0,o.mt-o.stL);o.stL=Math.max(0,o.stL-o.mt)});
+        D.slice().sort(byT).forEach(o=>take(o,o.mtNeed,"mtG"));
+        /* 2. Ecom open PO, oldest PO first; a depot whose stock already covers 60% of its Ecom PO is left out */
+        D.forEach(o=>{o.ecomOut=o.ec>0&&o.stL>=0.6*o.ec;o.ecNeed=o.ecomOut?0:Math.max(0,o.ec-o.stL)});
+        D.slice().sort((a,b)=>(a.age??"9999")<(b.age??"9999")?-1:(a.age??"9999")>(b.age??"9999")?1:byT(a,b)).forEach(o=>take(o,o.ecNeed,"ecG"));
+        /* 3. the balance, longest transit first */
+        D.forEach(o=>{o.cap=o.ecomOut?Math.max(0,Math.ceil(o.mt+o.p*o.mbq-o.st)):o.req});
+        D.slice().sort(byT).forEach(o=>take(o,Math.min(o.req,o.cap)-o.give,"balG"))}}
+    res.push({it,skip,C,D,need,short,order:skip?0:D.reduce((a,o)=>a+o.give,0)})});
+  return {res,deps,T,tmin,tmax}}
+
+/* shift the relative row/column references of a formula (used when a shared formula's first cell is replaced) */
+function chShift(f,dr,dc){let out="",i=0;const re=/("[^"]*")|('[^']*'!?)|(\$?)([A-Z]{1,3})(\$?)(\d+)(?![\d(A-Za-z_])/g;let m;
+  while((m=re.exec(f))){if(m[1]||m[2]){continue}const pre=f[m.index-1];if(pre&&/[A-Za-z_\d.]/.test(pre))continue;
+    out+=f.slice(i,m.index)+m[3]+(m[3]?m[4]:CHN.colStr(CHN.colNum(m[4])+dc))+m[5]+(m[5]?m[6]:String(+m[6]+dr));i=m.index+m[0].length}
+  return out+f.slice(i)}
+/* put the order values into their cells; everything else in the sheet stays as it is */
+function chPatch(xml,targets){const masters=new Map();
+  /* pass 1: shared formulas whose first cell gets a value */
+  for(const m of xml.matchAll(/<c r="([A-Z]{1,3})(\d+)"[^>]*?>(?:(?!<\/c>)[\s\S])*?<f t="shared" ref="([A-Z]+\d+(?::[A-Z]+\d+)?)" si="(\d+)"[^>]*>([\s\S]*?)<\/f>/g)){const ref=m[1]+m[2];if(targets.has(ref))masters.set(m[4],{col:m[1],row:+m[2],ref:m[3],f:m[5]})}
+  const promote=new Map();  /* si -> new first cell */
+  masters.forEach((M,si)=>{const [a,b]=M.ref.split(":"),e=b||a,ec=CHN.colNum(e.match(/[A-Z]+/)[0]),er=+e.match(/\d+/)[0],sc=CHN.colNum(M.col);
+    for(let c=sc;c<=ec;c++)for(let r=M.row;r<=er;r++){const rf=CHN.colStr(c)+r;if(rf===M.col+M.row||targets.has(rf))continue;promote.set(si,{at:rf,ref:`${rf}:${e}`,f:chShift(M.f,r-M.row,c-sc)});return}});
+  const want=new Map();promote.forEach((p,si)=>want.set(p.at,{si,...p}));
+  let n=0;
+  const xml2=xml.replace(/<c r="([A-Z]{1,3})(\d+)"([^>]*?)(\/>|>([\s\S]*?)<\/c>)/g,(all,col,row,attrs,_,body)=>{const ref=col+row;
+    if(targets.has(ref)){n++;const s=(attrs.match(/\bs="(\d+)"/)||[])[1];return `<c r="${ref}"${s?` s="${s}"`:""}><v>${targets.get(ref)}</v></c>`}
+    const w=want.get(ref);if(w&&body&&new RegExp(`<f t="shared"[^>]*si="${w.si}"`).test(body))return all.replace(/<f t="shared"[^>]*?si="\d+"[^>]*?(\/>|>[\s\S]*?<\/f>)/,`<f t="shared" ref="${w.ref}" si="${w.si}">${w.f}</f>`);
+    return all});
+  return {xml:xml2,n,promoted:promote.size}}
+async function chBuild(M,targets){const P=chPatch(M.xml,targets),zip=M.zip;zip.file(M.path,P.xml);
+  /* Excel rebuilds its calculation chain and recalculates everything on opening */
+  if(zip.file("xl/calcChain.xml")){zip.remove("xl/calcChain.xml");
+    const ct=await zip.file("[Content_Types].xml").async("string");zip.file("[Content_Types].xml",ct.replace(/<Override[^>]*calcChain[^>]*\/>/g,""));
+    const rl=await zip.file("xl/_rels/workbook.xml.rels").async("string");zip.file("xl/_rels/workbook.xml.rels",rl.replace(/<Relationship[^>]*calcChain[^>]*\/>/g,""))}
+  let wb=await zip.file("xl/workbook.xml").async("string");
+  wb=/<calcPr\b/.test(wb)?wb.replace(/<calcPr\b([^>]*?)(\/?)>/,(a,at,sl)=>`<calcPr${at.replace(/\s*fullCalcOnLoad="[^"]*"/,"")} fullCalcOnLoad="1"${sl}>`):wb.replace("</workbook>",`<calcPr fullCalcOnLoad="1"/></workbook>`);
+  zip.file("xl/workbook.xml",wb);
+  const out=await zip.generateAsync({type:"uint8array",compression:"DEFLATE",compressionOptions:{level:6}});return {buf:out,n:P.n,promoted:P.promoted}}
+
+/* ---------- Chennai ordering tab ---------- */
+const CHN_DEPOTS=["Chen2","Coimbtr","Bang'lor","Hyd' bad","Cochin","Ahm'bad","Man'Dip","Pune","Bhiwandi","Ghaz'bad","Gurgaon","Jaipur","Lucknow","Ludhiana","Delhi","Guwahati","Patna","Cuttack","Kolkata"];
+function loadJSZip(){if(window.JSZip)return Promise.resolve();return new Promise((ok,no)=>{const s=document.createElement("script");s.src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js";s.onload=()=>ok();s.onerror=()=>no(new Error("The zip reader did not load. Check the internet connection and try again."));document.head.appendChild(s)})}
+/* Chennai -> depot transit days: saved by the admin; until then the depot's transit days from Settings */
+function chTransit(){const saved=S.chT||{},names=S.chm?S.chm.blocks.filter(b=>b!==S.chm.ch).map(b=>b.name):CHN_DEPOTS,o={};
+  names.forEach(n=>{if(saved[n]!=null&&saved[n]!=="")o[n]=Core.num(saved[n]);else{const d=S.D.cfg.depots.find(x=>x.id===CHN.depOf(n));o[n]=d?Core.num(d.transit):0}});return o}
+/* the oldest open Ecom PO date of an item at a depot (Ecom open PO upload); "0000" when its POs have no date */
+function chAgeIndex(){const pd=S.D.podate,ix=new Map();if(!pd||!pd.size||pd.has("_none"))return ix;
+  pd.forEach((doc,dep)=>{if(String(dep).startsWith("mt_")||!doc||!Array.isArray(doc.codes)||!doc.fields)return;
+    doc.fields.forEach((f,c)=>doc.codes.forEach((code,j)=>{if(!(Core.at(doc,c,j)>0))return;const k=dep+"|"+String(code).trim(),d=f==="nodate"?"0000":f,o=ix.get(k);if(o==null||d<o)ix.set(k,d)}))});return ix}
+function chRun(){const M=S.chm;if(!M)return;const ix=chAgeIndex();S.chr=chCompute(M,chTransit(),(dep,code)=>ix.get(dep+"|"+code)??null)}
+function viewChennai(){const adm=S.sess.canAdmin,M=S.chm,R=S.chr,tr=chTransit(),names=Object.keys(tr),ts=Object.values(tr),tmin=Math.min(...ts),tmax=Math.max(...ts),p=t=>tmax>tmin?30+20*(t-tmin)/(tmax-tmin):40;
+  const rules=`<ol class="muted" style="margin:0;padding-left:20px;line-height:1.55">
+    <li>Every depot in AIO gets its order from <b>Chennai stock only</b> (Chennai Total Stock (Phy+Trans)). Items of POC <b>Sukhen</b> are left as they are.</li>
+    <li>Chennai first <b>holds 80% of its MBQ + its total open PO</b> (Ecom + MT); only the rest goes to the depots. MBQ = monthly forecast of all channels (GT, GT-Agaro, AVT, MT, MnCC, Ecom, Retail, FK-Minutes).</li>
+    <li>Each depot needs <b>total open PO + 30% to 50% of its MBQ − its stock</b> (Phy+Trans). The % goes up with the Chennai → depot transit days: shortest transit 30%, longest 50%.</li>
+    <li>When Chennai stock is short: <b>MT open PO first</b>; then <b>Ecom open PO, oldest PO first</b> (PO dates from the Ecom open PO upload) — a depot whose stock already covers 60% of its Ecom PO is left out of Ecom and of the balance for it; then the <b>balance, longest transit first</b>.</li>
+    <li>The order goes into each depot's <b>Order In Pcs</b> column. Where there is no order, the cell keeps its formula. Formulas, formatting and groups stay as they are; Excel recalculates on opening.</li></ol>`;
+  const trT=`<div class="panel pad"><h2>Chennai → depot transit days</h2><p class="muted">${adm?"Change the days and press Save. ":""}${S.chT?"":"Not saved yet: these are the depot transit days from Settings. "}Order % = 30% at ${n0.format(tmin)} days up to 50% at ${n0.format(tmax)} days.</p>
+    <div class="hscroll"><table style="min-width:0"><thead><tr><th>Depot (as in AIO)</th><th class="n">Transit days</th><th class="n">% of MBQ</th></tr></thead><tbody>${names.map(n=>`<tr><td>${esc(n)}</td><td class="n">${adm?`<input type="number" class="d" min="0" step="1" data-cht="${esc(n)}" value="${esc(tr[n])}" aria-label="Transit days ${esc(n)}">`:n0.format(tr[n])}</td><td class="n">${n0.format(p(tr[n]))}%</td></tr>`).join("")}</tbody></table></div>
+    ${adm?`<div class="bar"><button class="btn pri" data-act="chtsave">Save transit days</button></div>`:""}</div>`;
+  const up=`<div class="panel pad"><h2>All India Order Run</h2><p class="muted">Open the run in Excel and <b>Save As → Excel Workbook (.xlsx)</b>, then upload that file here. The file stays on this computer; nothing is stored online. You get the same file back with the Chennai orders filled in.</p>
+    <div class="bar"><button class="btn pri" data-act="chup">${M?"Upload another file":"Upload the order run (.xlsx)"}</button>${M?`<span class="muted">${esc(S.chFile||"")} · ${n0.format(M.items.length)} items · ${M.blocks.length-1} depots</span>`:""}</div><div id="chMsg">${S.chMsg||""}</div></div>`;
+  if(!M||!R)return `<div class="dgrid"><div class="full">${up}</div><div class="panel pad">${rules}</div>${trT}</div>`;
+  const rs=R.res.filter(x=>!x.skip),tot=(f)=>rs.reduce((a,x)=>a+f(x),0),dep=R.deps.map((b,j)=>{let q=0,n=0,mt=0,ec=0,bal=0,req=0;rs.forEach(x=>{const o=x.D[j];req+=o.req;if(o.give>0){q+=o.give;n++;mt+=o.mtG;ec+=o.ecG;bal+=o.balG}});return {b,t:R.T[j],q,n,mt,ec,bal,req}});
+  const short=rs.filter(x=>x.short);
+  const kp=`<div class="kpis kmini"><div class="kpi"><div class="kl">Chennai stock available to send</div><div class="kv">${nq.format(tot(x=>x.C.avail))}</div><div class="kd muted">stock ${nq.format(tot(x=>x.C.stock))} − hold ${nq.format(tot(x=>Math.min(x.C.stock,x.C.hold)))}</div></div>
+    <div class="kpi"><div class="kl">Depot requirement</div><div class="kv">${nq.format(tot(x=>x.need))}</div><div class="kd muted">pcs, all depots</div></div>
+    <div class="kpi"><div class="kl">Order from Chennai</div><div class="kv">${nq.format(tot(x=>x.order))}</div><div class="kd muted">${n0.format(rs.filter(x=>x.order>0).length)} items · ${n0.format(dep.reduce((a,d)=>a+d.n,0))} order lines</div></div>
+    <div class="kpi"><div class="kl">Items short at Chennai</div><div class="kv">${n0.format(short.length)}</div><div class="kd muted">${n0.format(R.res.length-rs.length)} Sukhen items left out</div></div></div>`;
+  const dt=`<div class="panel"><div class="scroll"><table><thead><tr><th>Depot</th><th class="n">Transit</th><th class="n">% of MBQ</th><th class="n">Requirement</th><th class="n">Order (pcs)</th><th class="n">For MT PO</th><th class="n">For Ecom PO</th><th class="n">Balance</th><th class="n">Items</th></tr></thead><tbody>
+    ${dep.map(d=>`<tr><td>${esc(d.b.name)}</td><td class="n">${n0.format(d.t)}</td><td class="n">${n0.format(p(d.t))}%</td><td class="n">${nq.format(d.req)}</td><td class="n"><b>${nq.format(d.q)}</b></td><td class="n">${nq.format(d.mt)}</td><td class="n">${nq.format(d.ec)}</td><td class="n">${nq.format(d.bal)}</td><td class="n">${n0.format(d.n)}</td></tr>`).join("")}
+    <tr><td><b>Total</b></td><td></td><td></td><td class="n"><b>${nq.format(dep.reduce((a,d)=>a+d.req,0))}</b></td><td class="n"><b>${nq.format(dep.reduce((a,d)=>a+d.q,0))}</b></td><td class="n"><b>${nq.format(dep.reduce((a,d)=>a+d.mt,0))}</b></td><td class="n"><b>${nq.format(dep.reduce((a,d)=>a+d.ec,0))}</b></td><td class="n"><b>${nq.format(dep.reduce((a,d)=>a+d.bal,0))}</b></td><td class="n"><b>${n0.format(dep.reduce((a,d)=>a+d.n,0))}</b></td></tr></tbody></table></div></div>`;
+  const dl=`<div class="bar"><button class="btn pri" data-act="chdl">Download the order run with Chennai orders (.xlsx)</button><button class="btn" data-act="chdet">Download detail (Excel)</button></div>`;
+  return `<div class="dgrid"><div class="full">${up}</div><div class="full">${kp}${dl}</div><div class="full">${dt}</div><div class="panel pad">${rules}</div>${trT}</div>`}
+async function chUpload(f){S.chMsg="";S.chm=null;S.chr=null;S.chFile=f.name;
+  if(/\.xlsb$/i.test(f.name)){S.chMsg=`<p class="notice">This is an .xlsb file. Open it in Excel and use <b>File → Save As → Excel Workbook (.xlsx)</b>, then upload the .xlsx. (A web page cannot rewrite .xlsb without losing formatting and groups.)</p>`;render();return}
+  S.chMsg=`<p class="muted">Reading ${esc(f.name)}… a big file takes up to a minute.</p>`;render();
+  try{await loadJSZip();const M=await chRead(await f.arrayBuffer());S.chm=M;chRun();S.chMsg="";render()}
+  catch(e){console.error(e);S.chMsg=`<p class="notice">${esc(e&&e.message||"The file could not be read.")}</p>`;render()}}
+async function chDownload(btn){const M=S.chm,R=S.chr;if(!M||!R)return;btn.disabled=true;const t=btn.textContent;btn.textContent="Preparing the file…";
+  try{const targets=new Map();R.res.forEach(x=>{if(x.skip)return;x.D.forEach(o=>{if(o.give>0)targets.set(CHN.colStr(o.b.order)+x.it.r,o.give)})});
+    const out=await chBuild(M,targets),name=(S.chFile||"Order run.xlsx").replace(/\.xlsx$/i,"")+` - Chennai ordering ${stamp()}.xlsx`;
+    S.chMsg=`<p><span class="pill ok">Done</span> ${n0.format(out.n)} order cells filled${out.promoted?` (${out.promoted} shared formulas moved down one cell to keep them working)`:""}.</p>`;
+    await Store.saveFile(name,out.buf);toast("File saved.")}
+  catch(e){console.error(e);toast(e&&e.message?e.message:"The file could not be made.")}
+  finally{btn.disabled=false;btn.textContent=t;render()}}
+function chDetail(){const R=S.chr;if(!R)return;const rows=[["Item Code","Item Name","PoC","Chennai stock (Phy+Trans)","Chennai MBQ","Chennai open PO","Chennai hold (80% MBQ + open PO)","Chennai available","Short at Chennai","Depot","Transit days","% of MBQ","Depot MBQ","Ecom open PO","Oldest Ecom PO date","MT open PO","Depot stock (Phy+Trans)","Requirement","Order","For MT PO","For Ecom PO","Balance","Ecom left out (stock ≥ 60% of Ecom PO)"]];
+  R.res.forEach(x=>{if(x.skip)return;x.D.forEach(o=>{if(!(o.req>0||o.give>0))return;rows.push([x.it.code,x.it.name,x.it.poc,x.C.stock,x.C.mbq,x.C.ec+x.C.mt,+x.C.hold.toFixed(2),x.C.avail,x.short?"Yes":"No",o.b.name,o.t,+(o.p*100).toFixed(1),o.mbq,o.ec,o.age&&o.age!=="0000"?dmy(o.age):o.age==="0000"?"No date":"",o.mt,o.st,o.req,o.give,o.mtG,o.ecG,o.balG,o.ecomOut?"Yes":""])})});
+  save(`Chennai ordering detail ${stamp()}.xlsx`,[["Chennai ordering",rows]])}
+async function chSaveTransit(){const o={};document.querySelectorAll("[data-cht]").forEach(i=>{o[i.dataset.cht]=Core.num(i.value)});
+  try{await Store.setMany([{col:"ownerset",id:"chtransit",data:{days:o,at:new Date().toISOString()}}]);S.chT=o;chRun();render();toast("Transit days saved.")}catch(e){toast(Store.denied&&Store.denied(e)?"Only the admin can change these.":"Could not save. Try again.")}}
+
 function viewReports(){
   const R=S.res;if(!R)return need();
   {const vis=repVisible();if(!vis.length)return `<div class="panel empty"><p>All report types have been deleted.</p></div>`;if(!vis.some(([v])=>v===S.rep.view))S.rep.view=vis[0][0]}
@@ -2345,6 +2494,10 @@ document.addEventListener("click",async e=>{
   else if(a==="mailup"){$("mailfile").value="";$("mailfile").click()}
   else if(a==="sstpl")saveSSTemplate();
   else if(a==="ssup"){$("ssfile").value="";$("ssfile").click()}
+  else if(a==="chup"){$("chfile").value="";$("chfile").click()}
+  else if(a==="chdl")chDownload(t);
+  else if(a==="chdet")chDetail();
+  else if(a==="chtsave")chSaveTransit();
   else if(a==="copy"){const col=CS()?7:6,txt=`${R.depots[k].name} order, ${nq.format(R.depots[k].cases)} ${UL()}\n`+Core.orderAoa(S.wD,R,k,S.unit).map(r=>[r[0],r[1],r[col]].join("\t")).join("\n");
     try{await navigator.clipboard.writeText(txt);toast("Order copied. Paste it into Excel, mail or chat.")}catch(_){$("copyText").value=txt;$("dlgCopy").showModal();$("copyText").select()}}
   else if(a==="adddepot"){editCfg().depots.push({id:"",name:"",safety:5,transit:1,freq:1});S.dirty=true;render()}
@@ -2376,6 +2529,7 @@ $("mailfile").addEventListener("change",async ev=>{const f=ev.target.files[0];if
   catch(err){toast(err&&err.message?err.message:"Could not save the list. Try again.")}});
 function saveSSTemplate(){const e=editCfg(),br=brandList();if(!br.length){toast("Upload the item master first, so its brands can go in the sheet.");return}
   save(`Safety stock days by brand.xlsx`,[["Safety days",[["Brand",...e.depots.map(d=>d.name)],...br.map(([bk,bl])=>[bl,...e.depots.map((d,j)=>Core.num((e.ssB[bk]||{})[j]))])]]])}
+$("chfile").addEventListener("change",ev=>{const f=ev.target.files[0];if(f)chUpload(f)});
 $("ssfile").addEventListener("change",async ev=>{const f=ev.target.files[0];if(!f)return;
   try{const wb=XLSX.read(await f.arrayBuffer(),{type:"array"}),g=XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{header:1,defval:null});
     const hr=g.findIndex(r=>(r||[]).some(x=>Core.key(x)==="brand"));if(hr<0)throw new Error("No 'Brand' heading found. Use the downloaded safety days sheet.");
