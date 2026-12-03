@@ -2114,21 +2114,29 @@ function chModel(base,rows){
   for(let c=1;c<=maxC;c++){const n=r4.get(c);const name=n==null||n===""?null:String(n).trim();
     if(name&&cur&&cur.name===name&&c===cur.e+1)cur.e=c;else if(name){cur={name,s:c,e:c};blocks.push(cur)}else cur=null}
   const out=[];blocks.forEach(b=>{const f={};for(let c=b.s;c<=b.e;c++){const h=CHN.hk(r6.get(c));if(h&&!(h in f))f[h]=c}
-    if(!f.orderinpcs)return;out.push({name:b.name,dep:CHN.depOf(b.name),order:f.orderinpcs,ecom:f.openecompo,mt:f.openmtpo,stock:f.totalstockphytrans,phy:f.actualphy,nx:f.nearexpiry,fc:CHN.FC.map(k=>f[k]).filter(Boolean)})});
+    if(!f.orderinpcs)return;
+    /* some blocks keep their MTD sales just after the block (a HOLD column breaks the row-4 name): look a few columns further */
+    if(!f.gtsales||!f.avtsales)for(let c=b.e+1;c<=Math.min(maxC,b.e+12);c++){const h=CHN.hk(r6.get(c));if(h==="gt"||h==="orderinpcs")break;if((h==="gtsales"||h==="avtsales")&&!f[h])f[h]=c}
+    out.push({f,name:b.name,dep:CHN.depOf(b.name),order:f.orderinpcs,ecom:f.openecompo,mt:f.openmtpo,stock:f.totalstockphytrans,phy:f.actualphy,nx:f.nearexpiry,fc:CHN.FC.map(k=>f[k]).filter(Boolean)})});
   const ch=out.find(b=>Core.key(b.name)==="chennai");if(!ch)throw new Error("No Chennai block with “Order In Pcs” was found in AIO row 4.");
   const items=[];rows.forEach((cells,r)=>{if(r<7)return;const code=cells.get(1);if(code==null||code==="")return;items.push({r,code:String(code).trim(),name:String(cells.get(2)??""),lot:+cells.get(8)||0,poc:String(cells.get(12)??"").trim(),cells})});
   const c2=out.find(b=>b!==ch&&CHN.depOf(b.name)==="chennai");return {...base,blocks:out,ch,c2,items}}
 
 /* the allocation, item by item */
-function chCompute(M,transit,ageOf){const num=v=>typeof v==="number"&&isFinite(v)?v:+v||0,deps=M.blocks.filter(b=>b!==M.ch);
+/* GT, GT-Agaro, AVT, Retail, FK-Minutes: share of the month's forecast the depot must have received by a date: 20% by the 10th, 50% by the 20th, all of it by the 25th */
+function chGtTarget(today,t){const a=new Date(today.getFullYear(),today.getMonth(),today.getDate()+Math.round(t));if(a.getMonth()!==today.getMonth()||a.getFullYear()!==today.getFullYear())return 1;const d=a.getDate();return d<=10?0.2:d<=20?0.5:1}
+function chCompute(M,transit,ageOf,today){today=today||new Date();const num=v=>typeof v==="number"&&isFinite(v)?v:+v||0,deps=M.blocks.filter(b=>b!==M.ch);
   const T=deps.map(b=>num(transit[b.name])),tmin=Math.min(...T),tmax=Math.max(...T),pct=t=>tmax>tmin?0.3+0.2*(t-tmin)/(tmax-tmin):0.4;
   const res=[];
   M.items.forEach(it=>{const g=c=>c?num(it.cells.get(c)):0,sum=cs=>cs.reduce((a,c)=>a+g(c),0);
     const skip=!/kaushik/i.test(it.poc);   /* only POC Kaushik items get orders */
     const c2=M.c2&&M.c2.phy?g(M.c2.phy):0;   /* Chennai's physical stock also holds Chen2's: take it out first */
     const C={stock:M.ch.phy?Math.max(0,g(M.ch.phy)-g(M.ch.nx)-c2):g(M.ch.stock),c2,mbq:sum(M.ch.fc),ec:g(M.ch.ecom),mt:g(M.ch.mt)};C.hold=0.8*C.mbq+C.ec+C.mt;C.avail=Math.max(0,Math.floor(C.stock-C.hold));
-    const D=deps.map((b,j)=>{const t=T[j],p=pct(t),o={b,t,p,mbq:sum(b.fc),ec:g(b.ecom),mt:g(b.mt),st:Math.max(0,g(b.stock)),age:ageOf(b.dep,it.code)};
-      o.req=Math.max(0,Math.ceil(o.ec+o.mt+p*o.mbq-o.st));o.give=0;o.mtG=0;o.ecG=0;o.balG=0;o.ecomOut=false;return o});
+    const D=deps.map((b,j)=>{const t=T[j],p=pct(t),F=b.f||{},o={b,t,p,mbq:sum(b.fc),ec:g(b.ecom),mt:g(b.mt),st:Math.max(0,g(b.stock)),age:ageOf(b.dep,it.code)};
+      /* MT and MnCC: 30-50% of their forecast; Ecom: open PO only; GT, GT-Agaro, AVT, Retail, FK-Minutes: what is due by the arrival date (20% / 50% / 100%) less GT + AVT sales so far */
+      o.mtF=g(F.mt);o.mnF=g(F.mncc||F.mnc);o.gtF=sum(["gt","gtagaro","avt","retail","fkminutes"].map(k=>F[k]).filter(Boolean));o.gtS=g(F.gtsales)+g(F.avtsales);
+      o.gtT=chGtTarget(today,t);o.gtNeed=Math.max(0,o.gtT*o.gtF-o.gtS);o.base=o.mt+p*(o.mtF+o.mnF)+o.gtNeed;
+      o.req=Math.max(0,Math.ceil(o.ec+o.base-o.st));o.give=0;o.mtG=0;o.ecG=0;o.balG=0;o.ecomOut=false;return o});
     const need=D.reduce((a,o)=>a+o.req,0);let left=C.avail,short=need>left;
     if(!skip){
       if(!short)D.forEach(o=>{o.give=o.req;o.balG=o.req});
@@ -2140,10 +2148,10 @@ function chCompute(M,transit,ageOf){const num=v=>typeof v==="number"&&isFinite(v
         D.forEach(o=>{o.ecomOut=o.ec>0&&o.stL>=0.6*o.ec;o.ecNeed=o.ecomOut?0:Math.max(0,o.ec-o.stL)});
         D.slice().sort((a,b)=>(a.age??"9999")<(b.age??"9999")?-1:(a.age??"9999")>(b.age??"9999")?1:byT(a,b)).forEach(o=>take(o,o.ecNeed,"ecG"));
         /* 3. the balance, longest transit first */
-        D.forEach(o=>{o.cap=o.ecomOut?Math.max(0,Math.ceil(o.mt+o.p*o.mbq-o.st)):o.req});
+        D.forEach(o=>{o.cap=o.ecomOut?Math.max(0,Math.ceil(o.base-o.st)):o.req});
         D.slice().sort(byT).forEach(o=>take(o,Math.min(o.req,o.cap)-o.give,"balG"))}}
     res.push({it,skip,C,D,need,short,order:skip?0:D.reduce((a,o)=>a+o.give,0)})});
-  return {res,deps,T,tmin,tmax}}
+  return {res,deps,T,tmin,tmax,today}}
 
 /* shift the relative row/column references of a formula (used when a shared formula's first cell is replaced) */
 function chShift(f,dr,dc){let out="",i=0;const re=/("[^"]*")|('[^']*'!?)|(\$?)([A-Z]{1,3})(\$?)(\d+)(?![\d(A-Za-z_])/g;let m;
@@ -2293,11 +2301,11 @@ function viewChennai(){const adm=S.sess.canAdmin,M=S.chm,R=S.chr,tr=chTransit(),
   const rules=`<ol class="muted" style="margin:0;padding-left:20px;line-height:1.55">
     <li>Every depot in AIO gets its order from <b>Chennai stock only</b> (Chennai Actual Phy − Near Expiry − Chen2 Actual Phy, as Chennai's stock also includes Chen2's; transit stock is not used). Only items of POC <b>Kaushik</b> get orders; items of every other POC are left as they are.</li>
     <li>Chennai first <b>holds 80% of its MBQ + its total open PO</b> (Ecom + MT); only the rest goes to the depots. MBQ = monthly forecast of all channels (GT, GT-Agaro, AVT, MT, MnCC, Ecom, Retail, FK-Minutes).</li>
-    <li>Each depot needs <b>total open PO + 30% to 50% of its MBQ − its stock</b> (Phy+Trans). The % goes up with the Chennai → depot transit days: shortest transit 30%, longest 50%.</li>
+    <li>Each depot needs, minus its stock (Phy+Trans):<br>• <b>MT</b>: MT open PO + 30% to 50% of the MT forecast; <b>MnCC</b>: 30% to 50% of the MnCC forecast. The % goes up with the Chennai → depot transit days: shortest transit 30%, longest 50%.<br>• <b>Ecom</b>: Ecom open PO only (no forecast).<br>• <b>GT, GT-Agaro, AVT, Retail, FK-Minutes</b>: what must have reached the depot by the day the stock arrives (today + transit days): <b>20% of the month's forecast by the 10th, 50% by the 20th, 100% by the 25th</b>, less the GT + AVT sales already made this month. Stock arriving next month counts as 100%.</li>
     <li>When Chennai stock is short: <b>MT open PO first</b>; then <b>Ecom open PO, oldest PO first</b> (PO dates from the Ecom open PO upload) — a depot whose stock already covers 60% of its Ecom PO is left out of Ecom and of the balance for it; then the <b>balance, longest transit first</b>.</li>
-    <li>The order goes into each depot's <b>Order In Pcs</b> column. Where there is no order, the cell keeps its formula. Formulas, formatting, groups and freeze panes stay as they are; Excel recalculates on opening. The first cell of a block of copied formulas gets its order as “=number”, so the formulas below it keep working.</li></ol>`;
+    <li>The order goes into each depot's <b>Order In Pcs</b> column. Where there is no order, the cell keeps its formula. Formulas, formatting, groups and freeze panes stay as they are; Excel recalculates on opening. </li></ol>`;
   const trT=`<div class="panel pad"><h2>Chennai → depot transit days</h2><p class="muted">${adm?"Change the days and press Save. ":""}${S.chT?"":"Not saved yet: these are the depot transit days from Settings. "}Order % = 30% at ${n0.format(tmin)} days up to 50% at ${n0.format(tmax)} days.</p>
-    <div class="hscroll"><table style="min-width:0"><thead><tr><th>Depot (as in AIO)</th><th class="n">Transit days</th><th class="n">% of MBQ</th></tr></thead><tbody>${names.map(n=>`<tr><td>${esc(n)}</td><td class="n">${adm?`<input type="number" class="d" min="0" step="1" data-cht="${esc(n)}" value="${esc(tr[n])}" aria-label="Transit days ${esc(n)}">`:n0.format(tr[n])}</td><td class="n">${n0.format(p(tr[n]))}%</td></tr>`).join("")}</tbody></table></div>
+    <div class="hscroll"><table style="min-width:0"><thead><tr><th>Depot (as in AIO)</th><th class="n">Transit days</th><th class="n">MT / MnCC %</th><th class="n">GT / AVT due by arrival</th></tr></thead><tbody>${names.map(n=>`<tr><td>${esc(n)}</td><td class="n">${adm?`<input type="number" class="d" min="0" step="1" data-cht="${esc(n)}" value="${esc(tr[n])}" aria-label="Transit days ${esc(n)}">`:n0.format(tr[n])}</td><td class="n">${n0.format(p(tr[n]))}%</td><td class="n">${n0.format(chGtTarget(new Date(),tr[n])*100)}%</td></tr>`).join("")}</tbody></table></div>
     ${adm?`<div class="bar"><button class="btn pri" data-act="chtsave">Save transit days</button></div>`:""}</div>`;
   const up=`<div class="panel pad"><h2>All India Order Run</h2><p class="muted">Upload the All India Order Run as an <b>.xlsx</b> file: in Excel, open the order run and use <b>File → Save As → Excel Workbook (.xlsx)</b>, then upload that file here. The file stays on this computer; nothing is stored online. You get the same .xlsx back with the Chennai orders filled in; formulas, formatting, groups and freeze panes stay as they are.</p>
     <div class="bar"><button class="btn pri" data-act="chup">${M?"Upload another file":"Upload the order run"}</button>${M?`<span class="muted">${esc(S.chFile||"")} · ${n0.format(M.items.length)} items · ${M.blocks.length-1} depots</span>`:""}</div><div id="chMsg">${S.chMsg||""}</div></div>`;
@@ -2308,9 +2316,9 @@ function viewChennai(){const adm=S.sess.canAdmin,M=S.chm,R=S.chr,tr=chTransit(),
     <div class="kpi"><div class="kl">Depot requirement</div><div class="kv">${nq.format(tot(x=>x.need))}</div><div class="kd muted">pcs, all depots</div></div>
     <div class="kpi"><div class="kl">Order from Chennai</div><div class="kv">${nq.format(tot(x=>x.order))}</div><div class="kd muted">${n0.format(rs.filter(x=>x.order>0).length)} items · ${n0.format(dep.reduce((a,d)=>a+d.n,0))} order lines</div></div>
     <div class="kpi"><div class="kl">Items short at Chennai</div><div class="kv">${n0.format(short.length)}</div><div class="kd muted">${n0.format(R.res.length-rs.length)} items of other POCs left out</div></div></div>`;
-  const dt=`<div class="panel"><div class="scroll"><table><thead><tr><th>Depot</th><th class="n">Transit</th><th class="n">% of MBQ</th><th class="n">Requirement</th><th class="n">Order (pcs)</th><th class="n">For MT PO</th><th class="n">For Ecom PO</th><th class="n">Balance</th><th class="n">Items</th></tr></thead><tbody>
-    ${dep.map(d=>`<tr><td>${esc(d.b.name)}</td><td class="n">${n0.format(d.t)}</td><td class="n">${n0.format(p(d.t))}%</td><td class="n">${nq.format(d.req)}</td><td class="n"><b>${nq.format(d.q)}</b></td><td class="n">${nq.format(d.mt)}</td><td class="n">${nq.format(d.ec)}</td><td class="n">${nq.format(d.bal)}</td><td class="n">${n0.format(d.n)}</td></tr>`).join("")}
-    <tr><td><b>Total</b></td><td></td><td></td><td class="n"><b>${nq.format(dep.reduce((a,d)=>a+d.req,0))}</b></td><td class="n"><b>${nq.format(dep.reduce((a,d)=>a+d.q,0))}</b></td><td class="n"><b>${nq.format(dep.reduce((a,d)=>a+d.mt,0))}</b></td><td class="n"><b>${nq.format(dep.reduce((a,d)=>a+d.ec,0))}</b></td><td class="n"><b>${nq.format(dep.reduce((a,d)=>a+d.bal,0))}</b></td><td class="n"><b>${n0.format(dep.reduce((a,d)=>a+d.n,0))}</b></td></tr></tbody></table></div></div>`;
+  const dt=`<div class="panel"><div class="scroll"><table><thead><tr><th>Depot</th><th class="n">Transit</th><th class="n">MT / MnCC %</th><th class="n">GT / AVT due</th><th class="n">Requirement</th><th class="n">Order (pcs)</th><th class="n">For MT PO</th><th class="n">For Ecom PO</th><th class="n">Balance</th><th class="n">Items</th></tr></thead><tbody>
+    ${dep.map(d=>`<tr><td>${esc(d.b.name)}</td><td class="n">${n0.format(d.t)}</td><td class="n">${n0.format(p(d.t))}%</td><td class="n">${n0.format(chGtTarget(R.today||new Date(),d.t)*100)}%</td><td class="n">${nq.format(d.req)}</td><td class="n"><b>${nq.format(d.q)}</b></td><td class="n">${nq.format(d.mt)}</td><td class="n">${nq.format(d.ec)}</td><td class="n">${nq.format(d.bal)}</td><td class="n">${n0.format(d.n)}</td></tr>`).join("")}
+    <tr><td><b>Total</b></td><td></td><td></td><td></td><td class="n"><b>${nq.format(dep.reduce((a,d)=>a+d.req,0))}</b></td><td class="n"><b>${nq.format(dep.reduce((a,d)=>a+d.q,0))}</b></td><td class="n"><b>${nq.format(dep.reduce((a,d)=>a+d.mt,0))}</b></td><td class="n"><b>${nq.format(dep.reduce((a,d)=>a+d.ec,0))}</b></td><td class="n"><b>${nq.format(dep.reduce((a,d)=>a+d.bal,0))}</b></td><td class="n"><b>${n0.format(dep.reduce((a,d)=>a+d.n,0))}</b></td></tr></tbody></table></div></div>`;
   const dl=M.kind==="xlsb"
     ?`<div class="panel pad" style="border-color:var(--warn,#d9a441)"><p><b>This is an .xlsb file.</b> Excel may not open an .xlsb that comes back from here. To get the order run back as .xlsx, open it in Excel, use <b>File → Save As → Excel Workbook (.xlsx)</b>, and upload that .xlsx here.</p></div>
       <div class="bar"><button class="btn" data-act="chdet">Download detail (Excel)</button><button class="btn" data-act="chdl">Download as .xlsb anyway</button></div>`
@@ -2328,8 +2336,8 @@ async function chDownload(btn){const M=S.chm,R=S.chr;if(!M||!R)return;btn.disabl
     await Store.saveFile(name,out.buf);toast("File saved.")}
   catch(e){console.error(e);toast(e&&e.message?e.message:"The file could not be made.")}
   finally{btn.disabled=false;btn.textContent=t;render()}}
-function chDetail(){const R=S.chr;if(!R)return;const rows=[["Item Code","Item Name","PoC","Chennai physical stock (Phy − Near Expiry − Chen2 Phy)","Chennai MBQ","Chennai open PO","Chennai hold (80% MBQ + open PO)","Chennai available","Short at Chennai","Depot","Transit days","% of MBQ","Depot MBQ","Ecom open PO","Oldest Ecom PO date","MT open PO","Depot stock (Phy+Trans)","Requirement","Order","For MT PO","For Ecom PO","Balance","Ecom left out (stock ≥ 60% of Ecom PO)"]];
-  R.res.forEach(x=>{if(x.skip)return;x.D.forEach(o=>{if(!(o.req>0||o.give>0))return;rows.push([x.it.code,x.it.name,x.it.poc,x.C.stock,x.C.mbq,x.C.ec+x.C.mt,+x.C.hold.toFixed(2),x.C.avail,x.short?"Yes":"No",o.b.name,o.t,+(o.p*100).toFixed(1),o.mbq,o.ec,o.age&&o.age!=="0000"?dmy(o.age):o.age==="0000"?"No date":"",o.mt,o.st,o.req,o.give,o.mtG,o.ecG,o.balG,o.ecomOut?"Yes":""])})});
+function chDetail(){const R=S.chr;if(!R)return;const rows=[["Item Code","Item Name","PoC","Chennai physical stock (Phy − Near Expiry − Chen2 Phy)","Chennai MBQ","Chennai open PO","Chennai hold (80% MBQ + open PO)","Chennai available","Short at Chennai","Depot","Transit days","% of MBQ","Depot MBQ","MT forecast","MnCC forecast","GT+AVT+other forecast","GT+AVT MTD sales","Due by arrival (GT/AVT %)","GT/AVT need","Ecom open PO","Oldest Ecom PO date","MT open PO","Depot stock (Phy+Trans)","Requirement","Order","For MT PO","For Ecom PO","Balance","Ecom left out (stock ≥ 60% of Ecom PO)"]];
+  R.res.forEach(x=>{if(x.skip)return;x.D.forEach(o=>{if(!(o.req>0||o.give>0))return;rows.push([x.it.code,x.it.name,x.it.poc,x.C.stock,x.C.mbq,x.C.ec+x.C.mt,+x.C.hold.toFixed(2),x.C.avail,x.short?"Yes":"No",o.b.name,o.t,+(o.p*100).toFixed(1),o.mbq,o.mtF,o.mnF,o.gtF,o.gtS,o.gtT*100,+o.gtNeed.toFixed(2),o.ec,o.age&&o.age!=="0000"?dmy(o.age):o.age==="0000"?"No date":"",o.mt,o.st,o.req,o.give,o.mtG,o.ecG,o.balG,o.ecomOut?"Yes":""])})});
   save(`Chennai ordering detail ${stamp()}.xlsx`,[["Chennai ordering",rows]])}
 async function chSaveTransit(){const o={};document.querySelectorAll("[data-cht]").forEach(i=>{o[i.dataset.cht]=Core.num(i.value)});
   try{await Store.setMany([{col:"ownerset",id:"chtransit",data:{days:o,at:new Date().toISOString()}}]);S.chT=o;chRun();render();toast("Transit days saved.")}catch(e){toast(Store.denied&&Store.denied(e)?"Only the admin can change these.":"Could not save. Try again.")}}
