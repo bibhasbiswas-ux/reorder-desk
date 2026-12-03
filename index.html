@@ -2124,7 +2124,7 @@ function chCompute(M,transit,ageOf){const num=v=>typeof v==="number"&&isFinite(v
   const T=deps.map(b=>num(transit[b.name])),tmin=Math.min(...T),tmax=Math.max(...T),pct=t=>tmax>tmin?0.3+0.2*(t-tmin)/(tmax-tmin):0.4;
   const res=[];
   M.items.forEach(it=>{const g=c=>c?num(it.cells.get(c)):0,sum=cs=>cs.reduce((a,c)=>a+g(c),0);
-    const skip=/sukhen/i.test(it.poc);
+    const skip=!/kaushik/i.test(it.poc);   /* only POC Kaushik items get orders */
     const c2=M.c2&&M.c2.phy?g(M.c2.phy):0;   /* Chennai's physical stock also holds Chen2's: take it out first */
     const C={stock:M.ch.phy?Math.max(0,g(M.ch.phy)-g(M.ch.nx)-c2):g(M.ch.stock),c2,mbq:sum(M.ch.fc),ec:g(M.ch.ecom),mt:g(M.ch.mt)};C.hold=0.8*C.mbq+C.ec+C.mt;C.avail=Math.max(0,Math.floor(C.stock-C.hold));
     const D=deps.map((b,j)=>{const t=T[j],p=pct(t),o={b,t,p,mbq:sum(b.fc),ec:g(b.ecom),mt:g(b.mt),st:Math.max(0,g(b.stock)),age:ageOf(b.dep,it.code)};
@@ -2291,7 +2291,7 @@ function chAgeIndex(){const pd=S.D.podate,ix=new Map();if(!pd||!pd.size||pd.has(
 function chRun(){const M=S.chm;if(!M)return;const ix=chAgeIndex();S.chr=chCompute(M,chTransit(),(dep,code)=>ix.get(dep+"|"+code)??null)}
 function viewChennai(){const adm=S.sess.canAdmin,M=S.chm,R=S.chr,tr=chTransit(),names=Object.keys(tr),ts=Object.values(tr),tmin=Math.min(...ts),tmax=Math.max(...ts),p=t=>tmax>tmin?30+20*(t-tmin)/(tmax-tmin):40;
   const rules=`<ol class="muted" style="margin:0;padding-left:20px;line-height:1.55">
-    <li>Every depot in AIO gets its order from <b>Chennai stock only</b> (Chennai Actual Phy − Near Expiry − Chen2 Actual Phy, as Chennai's stock also includes Chen2's; transit stock is not used). Items of POC <b>Sukhen</b> are left as they are.</li>
+    <li>Every depot in AIO gets its order from <b>Chennai stock only</b> (Chennai Actual Phy − Near Expiry − Chen2 Actual Phy, as Chennai's stock also includes Chen2's; transit stock is not used). Only items of POC <b>Kaushik</b> get orders; items of every other POC are left as they are.</li>
     <li>Chennai first <b>holds 80% of its MBQ + its total open PO</b> (Ecom + MT); only the rest goes to the depots. MBQ = monthly forecast of all channels (GT, GT-Agaro, AVT, MT, MnCC, Ecom, Retail, FK-Minutes).</li>
     <li>Each depot needs <b>total open PO + 30% to 50% of its MBQ − its stock</b> (Phy+Trans). The % goes up with the Chennai → depot transit days: shortest transit 30%, longest 50%.</li>
     <li>When Chennai stock is short: <b>MT open PO first</b>; then <b>Ecom open PO, oldest PO first</b> (PO dates from the Ecom open PO upload) — a depot whose stock already covers 60% of its Ecom PO is left out of Ecom and of the balance for it; then the <b>balance, longest transit first</b>.</li>
@@ -2307,7 +2307,7 @@ function viewChennai(){const adm=S.sess.canAdmin,M=S.chm,R=S.chr,tr=chTransit(),
   const kp=`<div class="kpis kmini"><div class="kpi"><div class="kl">Chennai stock available to send</div><div class="kv">${nq.format(tot(x=>x.C.avail))}</div><div class="kd muted">stock ${nq.format(tot(x=>x.C.stock))} − hold ${nq.format(tot(x=>Math.min(x.C.stock,x.C.hold)))}</div></div>
     <div class="kpi"><div class="kl">Depot requirement</div><div class="kv">${nq.format(tot(x=>x.need))}</div><div class="kd muted">pcs, all depots</div></div>
     <div class="kpi"><div class="kl">Order from Chennai</div><div class="kv">${nq.format(tot(x=>x.order))}</div><div class="kd muted">${n0.format(rs.filter(x=>x.order>0).length)} items · ${n0.format(dep.reduce((a,d)=>a+d.n,0))} order lines</div></div>
-    <div class="kpi"><div class="kl">Items short at Chennai</div><div class="kv">${n0.format(short.length)}</div><div class="kd muted">${n0.format(R.res.length-rs.length)} Sukhen items left out</div></div></div>`;
+    <div class="kpi"><div class="kl">Items short at Chennai</div><div class="kv">${n0.format(short.length)}</div><div class="kd muted">${n0.format(R.res.length-rs.length)} items of other POCs left out</div></div></div>`;
   const dt=`<div class="panel"><div class="scroll"><table><thead><tr><th>Depot</th><th class="n">Transit</th><th class="n">% of MBQ</th><th class="n">Requirement</th><th class="n">Order (pcs)</th><th class="n">For MT PO</th><th class="n">For Ecom PO</th><th class="n">Balance</th><th class="n">Items</th></tr></thead><tbody>
     ${dep.map(d=>`<tr><td>${esc(d.b.name)}</td><td class="n">${n0.format(d.t)}</td><td class="n">${n0.format(p(d.t))}%</td><td class="n">${nq.format(d.req)}</td><td class="n"><b>${nq.format(d.q)}</b></td><td class="n">${nq.format(d.mt)}</td><td class="n">${nq.format(d.ec)}</td><td class="n">${nq.format(d.bal)}</td><td class="n">${n0.format(d.n)}</td></tr>`).join("")}
     <tr><td><b>Total</b></td><td></td><td></td><td class="n"><b>${nq.format(dep.reduce((a,d)=>a+d.req,0))}</b></td><td class="n"><b>${nq.format(dep.reduce((a,d)=>a+d.q,0))}</b></td><td class="n"><b>${nq.format(dep.reduce((a,d)=>a+d.mt,0))}</b></td><td class="n"><b>${nq.format(dep.reduce((a,d)=>a+d.ec,0))}</b></td><td class="n"><b>${nq.format(dep.reduce((a,d)=>a+d.bal,0))}</b></td><td class="n"><b>${n0.format(dep.reduce((a,d)=>a+d.n,0))}</b></td></tr></tbody></table></div></div>`;
@@ -2321,7 +2321,8 @@ async function chUpload(f){S.chMsg="";S.chm=null;S.chr=null;S.chFile=f.name;
   try{if(!/\.(xlsb|xlsx|xlsm)$/i.test(f.name))throw new Error("Upload the order run as .xlsb or .xlsx.");await loadJSZip();const buf=await f.arrayBuffer(),M=/\.xlsb$/i.test(f.name)?await chReadBin(buf):await chRead(buf);S.chm=M;chRun();S.chMsg="";render()}
   catch(e){console.error(e);S.chMsg=`<p class="notice">${esc(e&&e.message||"The file could not be read.")}</p>`;render()}}
 async function chDownload(btn){const M=S.chm,R=S.chr;if(!M||!R)return;btn.disabled=true;const t=btn.textContent;btn.textContent="Preparing the file…";
-  try{const targets=new Map();R.res.forEach(x=>{if(x.skip)return;x.D.forEach(o=>{if(o.give>0)targets.set(CHN.colStr(o.b.order)+x.it.r,o.give)})});
+  try{const targets=new Map();R.res.forEach(x=>{if(x.skip)return;x.D.forEach(o=>{const cur=+x.it.cells.get(o.b.order)||0;   /* a cell whose own formula orders more than Chennai can give is set to 0 */
+      if(o.give>0||cur!==0)targets.set(CHN.colStr(o.b.order)+x.it.r,o.give)})});
     const out=await chBuild(M,targets),ext=M.kind==="xlsb"?".xlsb":".xlsx",name=(S.chFile||"Order run"+ext).replace(/\.(xlsb|xlsx|xlsm)$/i,"")+` - Chennai ordering ${stamp()}${ext}`;
     S.chMsg=`<p><span class="pill ok">Done</span> ${n0.format(out.n)} order cells filled with plain numbers; every other cell keeps its formula.</p>`;
     await Store.saveFile(name,out.buf);toast("File saved.")}
