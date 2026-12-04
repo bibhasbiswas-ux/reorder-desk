@@ -255,8 +255,8 @@ const Core=(()=>{
     return {kind:"items",n:rows.length,cols,found,missing,dups,cbmCalc};
   }
 
-  const DEPOT_KEYS=["depot","location","loc","branch","warehouse","depotname","depo"];
-  const CH_KEYS=["channel","salechannel","saleschannel","pochannel"];
+  const DEPOT_KEYS=["depot","location","loc","branch","warehouse","depotname","depo","subdepot","subdepo","subdepotname"];
+  const CH_KEYS=["channel","salechannel","saleschannel","pochannel","finalsaleschannel","finalsalechannel","finalchannel"];
   const QTY_KEYS=["qty","quantity","saleqty","salesqty","poqty","openpoqty","openpo","cases","qtycs","saleqtycs","poqtycs","mtdsale","mtdsaleqty"];
   function depotIndex(cfg){const m=new Map();cfg.depots.forEach(d=>[d.name,...(d.aliases||[])].forEach(n=>{const k=key(n);if(k)m.set(k,d.id)}));
     return {exact:m,list:[...m.entries()].sort((a,b)=>b[0].length-a[0].length)}}
@@ -474,7 +474,7 @@ let long=false,hasHead=false;
     m=s.match(/^(\d{2,4})[-\/. ]([A-Za-z]{3,})$/);if(m){const mo=MON3.indexOf(m[2].slice(0,3).toLowerCase())/3+1;if(mo>0)return `${m[1].length===2?"20"+m[1]:m[1]}-${p(mo)}`}
     return null}
   function parseHist(sheets,cfg){const DI=depotIndex(cfg),known=cfg.saleCh||[],byM=new Map(),bad=new Set(),warn=[],used=[];let rows=0,noMonth=0,hasHead=false,total=0;const codes=new Set();
-    for(const s of sheets){const h=headerRow(s.grid);if(!h)continue;hasHead=true;const f=keys=>h.ks.findIndex((k,i)=>i!==h.c&&keys.includes(k));
+    for(const s of sheets){const h=headerRow(s.grid)||(()=>{for(let r=0;r<Math.min(s.grid.length,20);r++){const ks=(s.grid[r]||[]).map(key),c=ks.indexOf("finalcode");if(c>=0)return {r,c,ks}}return null})();if(!h)continue;hasHead=true;const f=keys=>h.ks.findIndex((k,i)=>i!==h.c&&keys.includes(k));
       const dc=f(DEPOT_KEYS),cc=f(CH_KEYS);let mc=-1;for(const mk of MONTH_KEYS){mc=h.ks.findIndex((k,i)=>i!==h.c&&k===mk);if(mc>=0)break}  /* first by priority: Month before Date before BOM */let qc=f(QTY_KEYS);if(qc<0)qc=h.ks.findIndex((k,i)=>i!==h.c&&/qty|quantity/.test(k));
       if(dc<0||cc<0||mc<0||qc<0){warn.push(`Sheet “${s.name}” needs Month, Sales Channel, Depot and Qty columns, so it was not read.`);continue}used.push(s.name);
       for(let r=h.r+1;r<s.grid.length;r++){const row=s.grid[r]||[],code=String(row[h.c]??"").trim();if(!code)continue;
@@ -601,7 +601,7 @@ let long=false,hasHead=false;
       return [["Factory order",[head,...(it?it.code.map((c,i)=>[c,it.name[i],it.brand[i],it.cat[i],it.sub[i],it.wgt[i],it.cbm[i],it.csLot[i]]):[])]]]}
     if(kind==="fg")return [["Factory FG",[["Item Code","FG Qty (Cases)"],...items.map(r=>[r[0]])]]];
     if(kind==="fcarch")return templateBook("forecast",D);
-    if(kind==="hsale")return [["Sales history",[["Item Code","Item Name","Month","Sales Channel","Depot","Qty"]]],lists([["Sales Channel",cfg.saleCh]])];
+    if(kind==="hsale")return [["Sales history",[["Final Code","Final Item Name","Month","Final Sales Channel","Sub Depot","Qty"]]],lists([["Sales Channel",cfg.saleCh]])];
     if(kind==="ecomsku")return [["Ecom SKUs",[["Item Code","Item Name"]]]];
     if(kind==="dplan")return [["Factory direct plan",[["Item Code","Plan Qty (Cases)"],...items.map(r=>[r[0]])]]];
     if(kind==="ecomplan")return [["Ecom direct plan",[["Item Code","Item Name","Depot","Plan Qty (Pcs)"]]],lists([])];
@@ -794,7 +794,7 @@ items:"Item number, Item name, Brand, Item Type, Final Code, Final Item Name, BO
   ecomplan:"One row per item and depot: Item Code, Item Name, Depot, Plan Qty in pcs. Ecom POs planned direct from the factory. Taken off the factory FG and off that depot's Ecom open PO.",
   dplan:"One row per item: Item Code and Plan Qty in cases. Other direct dispatches planned from the factory. Taken off the factory FG only.",
   ecomsku:"One row per item: Item Code (Item Name optional). The SKUs sold on Ecom. Used by the Ecom stock over PO report. Upload again when the list changes.",
-  hsale:"One row per item, month, channel and depot: Item Code, Item Name, Month, Sales Channel, Depot, Qty in pcs. Feeds the Dashboard. Load as many months as you like (6 months, 2 years…); each upload replaces only the months in it.",
+  hsale:"One row per item, month, channel and depot: Final Code (or Item Code), Month (or Date), Final Sales Channel, Sub Depot, Qty in pcs. Feeds the Dashboard. Load as many months as you like (6 months, 2 years…); each upload replaces only the months in it.",
   fcarch:"Same layout as the forecast. The forecast to check, for the Forecast accuracy report (forecast vs the MTD sale uploaded): you pick its month when you upload."};
 
 /* ---------- session and data ---------- */
