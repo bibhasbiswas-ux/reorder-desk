@@ -1149,7 +1149,7 @@ function saveHist(day){const h=S.history.get(day);if(!h)return;const it=S.wD.ite
 function monthGone(){const d=saleDay();return d.getDate()/new Date(d.getFullYear(),d.getMonth()+1,0).getDate()}
 
 /* ---------- views ---------- */
-const TABS=[["home","Home"],["updates","Data upload"],["orders","Orders"],["chennai","Chennai ordering"],["forecast","Forecast"],["master","Master file"],["reports","Reports"],["loss","MT sale loss"],["dashboard","Dashboard"],["plant","Plant stock"],["history","History"],["send","Send"],["users","Users"],["settings","Settings"]];
+const TABS=[["home","Home"],["updates","Data upload"],["orders","Orders"],["chennai","Chennai ordering"],["forecast","Forecast"],["master","Master file"],["reports","Reports"],["loss","MT sale loss"],["dashboard","Dashboard"],["itemview","Item overall view"],["plant","Plant stock"],["history","History"],["send","Send"],["users","Users"],["settings","Settings"]];
 const ICONS={home:'<path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>',
   updates:'<path d="M12 15V4M7.5 8.5 12 4l4.5 4.5"/><path d="M4 15v3.5A2.5 2.5 0 0 0 6.5 21h11a2.5 2.5 0 0 0 2.5-2.5V15"/>',
   orders:'<path d="M2.5 6h11v10h-11z"/><path d="M13.5 9.5h4l3.5 3.5v3h-7.5"/><circle cx="6.5" cy="17.5" r="1.8"/><circle cx="17" cy="17.5" r="1.8"/>',
@@ -1161,11 +1161,12 @@ const ICONS={home:'<path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 
   history:'<path d="M3.5 12a8.5 8.5 0 1 0 2.5-6"/><path d="M3 4v4.5h4.5M12 7.5V12l3 2"/>',
   send:'<path d="M21.5 2.5 10.5 13.5"/><path d="M21.5 2.5 14.5 21.5l-4-8-8-4z"/>',
   users:'<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20.5a6.5 6.5 0 0 1 13 0"/><path d="M16 4.6a3.5 3.5 0 0 1 0 6.8M21.5 20.5a6.5 6.5 0 0 0-3.8-5.9"/>',
+  itemview:'<rect x="4" y="4" width="16" height="16" rx="2"/><path d="M4 9.5h16M9.5 9.5V20"/>',
   chennai:'<circle cx="12" cy="12" r="2.6"/><circle cx="4.5" cy="5.5" r="1.8"/><circle cx="19.5" cy="5.5" r="1.8"/><circle cx="4.5" cy="18.5" r="1.8"/><circle cx="19.5" cy="18.5" r="1.8"/><path d="M9.8 10.3 6 7M14.2 10.3 18 7M9.8 13.7 6 17M14.2 13.7 18 17"/>',
   loss:'<path d="M3 6.5l6 6 4-4 8 8"/><path d="M15 16.5h6v-6"/><path d="M3 20.5h18"/>',
   settings:'<path d="M4 6.5h9M17 6.5h3M4 12h3M11 12h9M4 17.5h11M19 17.5h1"/><circle cx="15" cy="6.5" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="17" cy="17.5" r="2"/>'};
 const icon=k=>`<svg viewBox="0 0 24 24" class="ico" aria-hidden="true">${ICONS[k]||""}</svg>`;
-const NOFILT=new Set(["chennai","home","updates","users","settings","history","send","plant"]);
+const NOFILT=new Set(["itemview","chennai","home","updates","users","settings","history","send","plant"]);
 function viewHome(){const R=S.res,s=S.sess,ro=!!s.readOnly,today=ORDER.filter(k=>Core.KINDS[k].daily),fresh=today.filter(k=>{const m=S.meta.get(k);return m&&isToday(m.at)}).length;
   const m=k=>S.meta.get(k),upd=k=>m(k)?"Updated "+when(m(k).at):"Not uploaded yet",hm=(m("hsale")||{}).months||[];
   const T={updates:["Upload the item master, forecast, stock, sales, POs, factory files and sales history.",[fresh===today.length?"ok":"warn",`${fresh} of ${today.length} daily files updated today`]],
@@ -1176,6 +1177,7 @@ function viewHome(){const R=S.res,s=S.sess,ro=!!s.readOnly,today=ORDER.filter(k=
     reports:["Coverage, safety stock, Ecom PO, MT pick-up, over consumption and forecast accuracy.",["",`${repVisible().length} reports`]],
     loss:["Why MT sale was lost: stock at depot, replenishment, mother depot shortage or forecast fully billed.",[S.meta.get("mtloss")?"ok":"",S.meta.get("mtloss")?"Loss data "+when(S.meta.get("mtloss").at):"No MT loss uploaded yet"]],
     dashboard:["Sales trends, ABC × XYZ, statistical forecast and new or lost SKUs.",["",hm.length?`${hm.length} months of sales history`:"No sales history yet"]],
+    itemview:["One item at every location: past sale, physical and transit stock, open PO and MTD sale.",["",""]],
     plant:["Factory FG against what the depots need, and the balance at the plant.",["",upd("fg")]],
     history:["Each day's orders as they were sent, ready to download again.",["",`${n0.format(S.history.size)} day${S.history.size===1?"":"s"} kept`]],
     send:["Email or copy each depot's order to its team.",["","Owner only"]],
@@ -1202,7 +1204,7 @@ function render(){
   let h;
   if(!ready)h=viewGate();
   else if(!loaded())h=`<div class="panel empty"><p>Loading…</p></div>`;
-  else try{h=({chennai:viewChennai,loss:viewLossTab,home:viewHome,updates:viewUpdates,orders:viewOrders,forecast:viewForecast,master:viewMaster,reports:viewReports,dashboard:viewDashboard,plant:viewPlant,history:viewHistory,send:viewSend,users:viewUsers,settings:viewSettings}[S.tab]||viewHome)()}
+  else try{h=({itemview:viewItemView,chennai:viewChennai,loss:viewLossTab,home:viewHome,updates:viewUpdates,orders:viewOrders,forecast:viewForecast,master:viewMaster,reports:viewReports,dashboard:viewDashboard,plant:viewPlant,history:viewHistory,send:viewSend,users:viewUsers,settings:viewSettings}[S.tab]||viewHome)()}
     catch(e){console.error(e);h=`<div class="panel empty"><h2>This page could not be shown</h2><p>Something in the saved data stopped it. Send this line to the admin:</p><p class="mono muted">${esc(String(e&&e.message||e).slice(0,200))}</p><button class="btn" data-tab="home">Back to Home</button></div>`}
   if(ready)ensureNames([...[...S.meta.values()].map(m=>m.by),...S.activity.keys(),...[...S.history.values()].map(h=>h.by),S.me]);
   $("view").innerHTML=h;addMailButtons();
@@ -2379,6 +2381,53 @@ function chDetail(){const R=S.chr;if(!R)return;const rows=[["Item Code","Item Na
 async function chSaveTransit(){const o={};document.querySelectorAll("[data-cht]").forEach(i=>{o[i.dataset.cht]=Core.num(i.value)});
   try{await Store.setMany([{col:"ownerset",id:"chtransit",data:{days:o,at:new Date().toISOString()}}]);S.chT=o;chRun();render();toast("Transit days saved.")}catch(e){toast(Store.denied&&Store.denied(e)?"Only the admin can change these.":"Could not save. Try again.")}}
 
+/* ---------- Item overall view: one item at every location ---------- */
+const IVPER=[["1","Last month"],["3","Last 3 months"],["6","Last 6 months"],["12","Last 12 months"]],IVMODE=[["avg","Average per month"],["max","Highest month"]];
+function ivSt(){if(!S.iv){let p={};try{p=JSON.parse(localStorage.getItem("rd-iv")||"{}")}catch(_){}S.iv={code:"",q:"",per:p.per||"3",mode:p.mode||"avg"}}return S.iv}
+function ivKeep(){try{localStorage.setItem("rd-iv",JSON.stringify({per:S.iv.per,mode:S.iv.mode}))}catch(_){}}
+/* past sales of every item at every depot, month by month (pcs), counted under its Final Code */
+function ivHist(){const H=S.hist||[],key=H.length+"|"+H.map(h=>h.month).join(",")+"|"+(S.fmap?S.fmap.size:0);if(S.ivCache&&S.ivCache.key===key)return S.ivCache;
+  const months=H.map(h=>h.month),nM=months.length,by=new Map();
+  H.forEach((h,mi)=>{const hc=h.codes.map(fcode),r=h.r;for(let t=0;t<r.length;t+=4){const code=String(hc[r[t]]),dep=h.deps[r[t+1]];let m=by.get(code);if(!m)by.set(code,m=new Map());let a=m.get(dep);if(!a)m.set(dep,a=new Float64Array(nM));a[mi]+=r[t+3]||0}});
+  return S.ivCache={key,months,nM,by}}
+/* rows for one item (index i in the working item list) */
+function ivRows(i){const st=ivSt(),R=S.res,it=S.wD.items,code=String(it.code[i]),Hs=ivHist(),n=Math.min(+st.per,Hs.nM),idx=[...Array(n).keys()].map(k=>Hs.nM-n+k);
+  const lot=CS()?Core.num(it.csLot[i])||1:1,m=Hs.by.get(code)||new Map();
+  const past=a=>{if(!a||!n)return {v:0,mon:""};const v=idx.map(k=>a[k]/lot);if(st.mode==="max"){let b=0;v.forEach((x,j)=>{if(x>v[b])b=j});return {v:v[b]||0,mon:v[b]>0?monLabel(Hs.months[idx[b]]):""}}return {v:v.reduce((s,x)=>s+x,0)/n,mon:""}};
+  const rows=R.depots.map(d=>{const p=past(m.get(d.id));return {name:d.name,id:d.id,past:p.v,mon:p.mon,phy:d.phy[i]||0,tr:d.transit[i]||0,po:d.po[i]||0,mtd:d.sale[i]||0}});
+  m.forEach((a,id)=>{if(!R.depots.some(d=>d.id===id)){const p=past(a);if(p.v)rows.push({name:(S.D.cfg.depots.find(d=>d.id===id)||{name:id}).name,id,past:p.v,mon:p.mon,phy:0,tr:0,po:0,mtd:0})}});
+  const totA=new Float64Array(Hs.nM);m.forEach(a=>a.forEach((x,k)=>totA[k]+=x));const tp=past(totA);
+  const tot={name:"Total",past:tp.v,mon:tp.mon,phy:rows.reduce((s,r)=>s+r.phy,0),tr:rows.reduce((s,r)=>s+r.tr,0),po:rows.reduce((s,r)=>s+r.po,0),mtd:rows.reduce((s,r)=>s+r.mtd,0)};
+  return {rows,tot,idx,months:Hs.months,n}}
+const ivPastHead=()=>{const st=ivSt(),pl=IVPER.find(p=>p[0]===st.per)[1];return st.per==="1"?`${pl} sale`:st.mode==="max"?`Highest month, ${pl.toLowerCase()}`:`Average per month, ${pl.toLowerCase()}`};
+function viewItemView(){const st=ivSt(),R=S.res;
+  if(!R){return `<div class="panel pad"><p class="muted">Upload the item master, stock, open PO and MTD sale first.</p></div>`}
+  const it=S.wD.items,pos=new Map(it.code.map((c,i)=>[String(c),i])),i=pos.get(String(st.code)),U=UL();
+  const sel=(id,opts,val,lbl)=>`<label class="chk">${lbl} <select id="${id}">${opts.map(([k,l])=>`<option value="${k}" ${val===k?"selected":""}>${l}</option>`).join("")}</select></label>`;
+  const q=st.q.trim().toLowerCase(),hits=q?it.code.map((c,j)=>j).filter(j=>(it.code[j]+" "+it.name[j]).toLowerCase().includes(q)).slice(0,25):[];
+  let h=`<div class="panel pad"><div class="bar" style="flex-wrap:wrap;gap:10px">
+    <input class="grow" type="search" id="ivq" placeholder="Search Final Code or item name" value="${esc(st.q)}" aria-label="Search item">
+    ${sel("ivper",IVPER,st.per,"Past sale")}${st.per==="1"?"":sel("ivmode",IVMODE,st.mode,"Show")}
+    ${Store.canSave()?`<button class="btn" data-act="ivdl">Download all items (Excel)</button>`:""}</div>
+    ${hits.length?`<div class="ivhits" style="display:flex;flex-wrap:wrap;gap:6px;margin-top:10px">${hits.map(j=>`<button class="btn" data-act="ivpick" data-c="${esc(it.code[j])}"><span class="mono">${esc(it.code[j])}</span> ${esc(it.name[j])}</button>`).join("")}</div>`:q?`<p class="muted" style="margin-top:8px">No item matches “${esc(st.q)}”.</p>`:""}
+    ${(S.hist||[]).length?"":`<p class="muted" style="margin-top:8px">No sales history uploaded yet, so past sale shows 0. Upload it under Data upload → Sales history.</p>`}</div>`;
+  if(i==null){return h+`<div class="panel pad" style="margin-top:12px"><p class="muted">Search for an item above and pick it to see it at every location.</p></div>`}
+  const D=ivRows(i),f=x=>nq.format(x),ml=D.idx.map(k=>monLabel(D.months[k]));
+  const info=[["Final Code",it.code[i]],["Name",it.name[i]],["Category",it.cat[i]],["Sub Category",it.sub[i]],["Case Lot",it.csLot[i]],["SCM PIC",it.poc[i]],["Status",it.status[i]]].filter(x=>x[1]!=null&&x[1]!=="");
+  const row=(r,b)=>`<tr${b?' class="tot"':""}><td>${b?"<b>"+esc(r.name)+"</b>":esc(r.name)}</td><td class="n">${f(r.past)}${r.mon?` <span class="muted">(${esc(r.mon)})</span>`:""}</td><td class="n">${f(r.phy)}</td><td class="n">${f(r.tr)}</td><td class="n">${f(r.po)}</td><td class="n">${f(r.mtd)}</td></tr>`;
+  h+=`<div class="panel pad" style="margin-top:12px"><div style="display:flex;flex-wrap:wrap;gap:6px 22px;margin-bottom:12px">${info.map(([k,x])=>`<div><div class="muted" style="font-size:12px">${k}</div><div><b>${esc(x)}</b></div></div>`).join("")}</div>
+    <p class="muted" style="margin-bottom:8px">All figures in ${U}. Past sale: ${esc(ivPastHead().toLowerCase())}${D.n?` (${esc(ml[0])}${D.n>1?" – "+esc(ml[ml.length-1]):""})`:""}, from the sales history. Stock, open PO and MTD sale are from today's uploads.</p>
+    <div class="hscroll"><table class="mini"><thead><tr><th>Location</th><th class="n">${esc(ivPastHead())}</th><th class="n">Current physical stock</th><th class="n">Transit stock</th><th class="n">Open PO</th><th class="n">MTD sale</th></tr></thead>
+    <tbody>${D.rows.map(r=>row(r)).join("")}${row(D.tot,true)}</tbody></table></div></div>`;
+  return h}
+function saveItemView(){const R=S.res;if(!R)return;const it=S.wD.items,U=UL(),ph=`${ivPastHead()} (${U})`;
+  const head=["Final Code","Final Name","Category","Sub Category","Case Lot","SCM PIC","Location",ph,...(ivSt().mode==="max"&&ivSt().per!=="1"?["Highest month"]:[]),`Current physical stock (${U})`,`Transit stock (${U})`,`Open PO (${U})`,`MTD sale (${U})`];
+  const r2=v=>+(+v||0).toFixed(2),out=[head],sum=[head];
+  for(let i=0;i<R.n;i++){const D=ivRows(i),base=[it.code[i],it.name[i],it.cat[i]||"",it.sub[i]||"",Core.num(it.csLot[i])||"",it.poc[i]||""],mx=head.includes("Highest month");
+    const line=r=>[...base,r.name,r2(r.past),...(mx?[r.mon]:[]),r2(r.phy),r2(r.tr),r2(r.po),r2(r.mtd)];
+    const any=D.rows.some(r=>r.past||r.phy||r.tr||r.po||r.mtd);if(!any)continue;D.rows.forEach(r=>{if(r.past||r.phy||r.tr||r.po||r.mtd)out.push(line(r))});sum.push(line(D.tot))}
+  save(`Item overall view ${stamp()}.xlsx`,[["Item x Location",out,null,{subtotal:true}],["Item total",sum,null,{subtotal:true}]])}
+
 function viewReports(){
   const R=S.res;if(!R)return need();
   {const vis=repVisible();if(!vis.length)return `<div class="panel empty"><p>All report types have been deleted.</p></div>`;if(!vis.some(([v])=>v===S.rep.view))S.rep.view=vis[0][0]}
@@ -2634,6 +2683,8 @@ document.addEventListener("click",async e=>{
     const h=[...repHidden(),v];S.rep.view=(vis.find(x=>x[0]!==v)||[""])[0];setRepHidden(h,`“${l}” deleted. Restore it from the list next to the Report dropdown.`)}
   else if(a==="dldash")saveDashboard();
   else if(a==="dl3m")saveLast3();
+  else if(a==="ivpick"){ivSt().code=t.dataset.c;S.iv.q="";render()}
+  else if(a==="ivdl")saveItemView();
   else if(a==="dlstatfc")saveStatFc();
   else if(a==="dlenp")saveEcomNoPO();
   else if(a==="dlmtl")saveLow("mtl");
@@ -2710,6 +2761,7 @@ document.addEventListener("change",e=>{const t=e.target;
   else if(t.id==="unbd"){S.rep.unbd=t.value;render()}
   else if(t.id==="enpd"){S.rep.enpd=t.value;render()}
   else if(t.id==="dper"){S.dash.per=t.value;render()}
+  else if(t.id==="ivper"||t.id==="ivmode"){ivSt()[t.id==="ivper"?"per":"mode"]=t.value;ivKeep();render()}
   else if(t.id==="dhz"){S.dash.hz=t.value;render()}
   else if(t.id==="dch"){S.dash.ch=t.value;render()}
   else if(t.id==="ddep"){S.dash.dep=t.value;render()}
@@ -2747,6 +2799,7 @@ document.addEventListener("input",e=>{const t=e.target;
   if(t.id==="msq"){const q=t.value.trim().toLowerCase();document.querySelectorAll(".mslist label").forEach(b=>{b.hidden=!!q&&!b.dataset.t.includes(q)});return}
   if(t.id==="smsg"||t.id==="ssub"){if(t.id==="smsg")S.snd.msg=t.value;else S.snd.sub=t.value;const m=$("mailto");
     if(m){const to=S.mail.filter(p=>S.snd.to.has(p.email)).map(p=>p.email).join(",");m.href=`mailto:${encodeURIComponent(to)}?subject=${encodeURIComponent($("ssub").value)}&body=${encodeURIComponent($("smsg").value)}`}return}
+  if(t.id==="ivq"){ivSt().q=t.value;clearTimeout(S.qt);S.qt=setTimeout(render,150);return}
   if(t.id==="diq"){S.dash.iq=t.value;clearTimeout(S.qt);S.qt=setTimeout(render,200);return}
   if(t.id==="q"){S.q=t.value;clearTimeout(S.qt);S.qt=setTimeout(render,S.res&&S.res.n>800?350:120)}
   else if(t.dataset.dp!==undefined){const ed=editCfg(),j=+t.dataset.dp,d=ed.depots[j];d[t.dataset.f]=t.value;S.dirty=true;
