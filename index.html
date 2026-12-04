@@ -1590,9 +1590,11 @@ function dashData(){const H=S.hist||[],ds=S.dash,key=[S.unit,ds.per,ds.ch,ds.dep
   const lotDiv=c=>{if(!CS())return 1;const i=fpos.get(String(c));const l=i==null?0:Core.num(full.csLot[i]);return l>0?l:1};
   const allow=anyFilt()?new Set(S.wD.items.code.map(String)):null,chf=ds.ch,depf=ds.dep;
   const tot=new Float64Array(nM),chM=new Map(),depM=new Map(),item=new Map(),chNames=new Map(),ser=new Map(),SEP="\u0001";
-  H.forEach((h,mi)=>{const hc=h.codes.map(fcode),dv=hc.map(c=>allow&&!allow.has(c)?0:1/lotDiv(c)),r=h.r;
+  const tpc=c=>{const i=fpos.get(String(c));if(i==null)return 0;const w=Core.num(full.wgt[i]),l=Core.num(full.csLot[i]);return w>0&&l>0?w/l/1000:0};   /* metric tons per pc */
+  const tTot=new Float64Array(nM),tCh=new Map(),tDep=new Map(),tItem=new Map(),noWgt=new Set();
+  H.forEach((h,mi)=>{const hc=h.codes.map(fcode),dv=hc.map(c=>allow&&!allow.has(c)?0:1/lotDiv(c)),tw=hc.map(tpc),r=h.r;
     for(let t=0;t<r.length;t+=4){const ci=r[t],dep=h.deps[r[t+1]],ch=h.chs[r[t+2]];if(!dv[ci])continue;if(depf&&dep!==depf)continue;const ck=Core.key(ch);if(chf&&ck!==chf)continue;
-      const q=r[t+3]*dv[ci],code=hc[ci];tot[mi]+=q;
+      const q=r[t+3]*dv[ci],code=hc[ci];tot[mi]+=q;{const tn=(r[t+3]||0)*tw[ci];if(!tw[ci]&&r[t+3])noWgt.add(code);tTot[mi]+=tn;for(const [M,k] of [[tCh,ck],[tDep,dep],[tItem,code]]){let b=M.get(k);if(!b)M.set(k,b=new Float64Array(nM));b[mi]+=tn}}
       if(!chNames.has(ck))chNames.set(ck,ch);let a=chM.get(ck);if(!a)chM.set(ck,a=new Float64Array(nM));a[mi]+=q;
       a=depM.get(dep);if(!a)depM.set(dep,a=new Float64Array(nM));a[mi]+=q;
       a=item.get(code);if(!a)item.set(code,a=new Float64Array(nM));a[mi]+=q;
@@ -1655,7 +1657,8 @@ function dashData(){const H=S.hist||[],ds=S.dash,key=[S.unit,ds.per,ds.ch,ds.dep
   const grow=a=>{const g=(x,y)=>y>0?(x-y)/y:null,last=a[nM-1]||0,prv=nM>=2?a[nM-2]||0:null,l3=sumI(a,L3),p3=P3?sumI(a,P3):null,ly=nM>=13?a[nM-13]||0:null;
     return {last,prv,mom:prv==null?null:g(last,prv),l3,p3,g3:p3==null?null:g(l3,p3),ly,yoy:ly==null?null:g(last,ly)}};
   chRows.forEach(c=>c.gr=grow(c.a));depRows.forEach(d=>d.gr=grow(d.a));const totGr=grow(tot);
-  return S.dashCache={key,ser,SEP,totGr,months,nM,sel,prev,per,tot,total,prevTot,latest,before,itemRows,abc,chRows,depRows,catRows,risers,fallers,dead,over,under,L3,P3,FC,xyz,newSku,lostSku,
+  const tSum=a=>a?sumI(a,sel):0,ton=tSum(tTot);chRows.forEach(c=>c.t=tSum(tCh.get(c.k)));depRows.forEach(d=>d.t=tSum(tDep.get(d.id)));itemRows.forEach(r=>{r.t=tSum(tItem.get(r.code));r.ta=tItem.get(r.code)});
+  return S.dashCache={key,ser,SEP,totGr,ton,tTot,noWgt,months,nM,sel,prev,per,tot,total,prevTot,latest,before,itemRows,abc,chRows,depRows,catRows,risers,fallers,dead,over,under,L3,P3,FC,xyz,newSku,lostSku,
     active:itemRows.filter(r=>r.v>0).length}}
 /* ---- small SVG charts (thin marks, hairline grid, one axis) ---- */
 const tipAttr=(title,rows)=>` data-tip="${esc(JSON.stringify({t:title,r:rows}))}" tabindex="0"`;
@@ -1713,6 +1716,7 @@ function viewDashboard(){ensureHist();const m=S.meta.get("hsale");
   const kpi=`<div class="kpis"><div class="kpi hero"><div class="kl">Sales, ${esc(selL[0])} – ${esc(selL[selL.length-1])}</div><div class="kv">${nc.format(D.total)}<small> ${U}</small></div><div class="kd">${dTxt(delta,`vs the ${D.per} months before`)}</div></div>
     <div class="kpi"><div class="kl">Average per month</div><div class="kv">${nc.format(D.total/Math.max(1,D.sel.length))}</div></div>
     <div class="kpi"><div class="kl">Latest month, ${esc(monLabel(D.months[D.nM-1]))}</div><div class="kv">${nc.format(D.latest)}</div><div class="kd">${dTxt(mom,"vs month before")}</div></div>
+    <div class="kpi"><div class="kl">Sales in metric tons</div><div class="kv">${n1.format(D.ton)}<small> MT</small></div><div class="kd muted">${n1.format(D.ton/Math.max(1,D.sel.length))} MT per month${D.noWgt.size?` · ${n0.format(D.noWgt.size)} SKUs without Case Wgt`:""}</div></div>
     <div class="kpi"><div class="kl">SKUs sold in period</div><div class="kv">${n0.format(D.active)}</div><div class="kd muted">A class ${n0.format(D.abc.A.n)} SKUs = ${D.total?n0.format(D.abc.A.v/D.total*100):0}% of sales</div></div></div>`;
   /* charts */
   const mL=D.months.map(monLabel),trendIx=D.sel,tr=lineChart(trendIx.map(i=>mL[i]),trendIx.map(i=>D.tot[i]),fullW,`Sales, ${U}`);
@@ -1724,7 +1728,10 @@ function viewDashboard(){ensureHist();const m=S.meta.get("hsale");
   const html=[];
   html.push(dcard("trend","Monthly sales",`All channels and depots in the filters, ${U}`,tr,tbl(["Month",`Sales (${U})`],trendIx.map(i=>[esc(mL[i]),nq.format(D.tot[i])])),"full"));
   html.push(dcard("ch","Sales by channel, month by month",`Top ${top.length} channels${rest.length?" and Other":""}`,legend+stackCols(trendIx.map(i=>mL[i]),series,fullW,"Sales by channel"),chTable,"full"));
-  html.push(dcard("dep","Sales by depot",`Period total; % = last 3 months vs the 3 before`,hBars(depB,halfW,"Sales by depot",v=>nc.format(v)),tbl(["Depot",`Sales (${U})`,"Last 3 vs prior 3"],D.depRows.map(d=>[esc(d.name),nq.format(d.v),pctS(d.g)])),""));
+  {const cb=D.chRows.filter(c=>c.v>0).map(c=>({label:c.name,v:c.v,note:D.total?n0.format(c.v/D.total*100)+"%":""}));
+   html.push(dcard("chtot","Total sales by channel",`Period total, share and metric tons`,cb.length?hBars(cb,fullW,"Total sales by channel",v=>nc.format(v)):`<p class="muted">No sales in the period.</p>`,
+     tbl(["Channel",`Sales (${U})`,"Share","Metric tons"],[...D.chRows.map(c=>[esc(c.name),nq.format(c.v),D.total?n1.format(c.v/D.total*100)+"%":"",n2.format(c.t)]),["<b>Total</b>",`<b>${nq.format(D.total)}</b>`,"100%",`<b>${n2.format(D.ton)}</b>`]]),"full"))}
+  html.push(dcard("dep","Sales by depot",`Period total; % = last 3 months vs the 3 before`,hBars(depB,halfW,"Sales by depot",v=>nc.format(v)),tbl(["Depot",`Sales (${U})`,"Metric tons","Last 3 vs prior 3"],D.depRows.map(d=>[esc(d.name),nq.format(d.v),n2.format(d.t),pctS(d.g)])),""));
   html.push(dcard("cat","Sales by category",`Period total and share`,hBars(catB,halfW,"Sales by category",v=>nc.format(v)),tbl(["Category",`Sales (${U})`,"Share"],D.catRows.map(c=>[esc(c.name),nq.format(c.v),D.total?n1.format(c.v/D.total*100)+"%":""])),""));
   {const G=D,gl=G.nM>=13,hd=x=>[`${esc(monLabel(G.months[G.nM-1]))}`,G.nM>=2?esc(monLabel(G.months[G.nM-2])):"Month before","Growth vs month before","Last 3 months","3 months before","Growth 3 vs 3",...(gl?[`${esc(monLabel(G.months[G.nM-13]))}`,"Growth vs last year"]:[])],
      rw=(name,g)=>[esc(name),nq.format(g.last),g.prv==null?"–":nq.format(g.prv),pctS(g.mom),nq.format(g.l3),g.p3==null?"–":nq.format(g.p3),pctS(g.g3),...(gl?[nq.format(g.ly),pctS(g.yoy)]:[])],
@@ -1734,6 +1741,13 @@ function viewDashboard(){ensureHist();const m=S.meta.get("hsale");
    html.push(dcard("gch","Sales growth by channel",`Last 3 months vs the 3 months before; the table also has latest month vs the month before${gl?" and vs the same month last year":""}`,cb.length?divBars(cb,halfW,"Growth by channel",pf):none,gT(D.chRows,"Channel"),""));
    html.push(dcard("gdep","Sales growth by depot",`Last 3 months vs the 3 months before; the table also has latest month vs the month before${gl?" and vs the same month last year":""}`,db.length?divBars(db,halfW,"Growth by depot",pf):none,gT(D.depRows,"Depot"),""))}
   html.push(dcard("top","Top 10 SKUs",`Period sales, share and trend`,tbl(["SKU",`Sales (${U})`,"Share","Last 3 vs prior 3","Class"],topI.map(r=>[`<span class="mono">${esc(r.code)}</span> ${esc(r.name)}`,nq.format(r.v),D.total?n1.format(r.v/D.total*100)+"%":"",r.p3?pctS(r.ch/r.p3):"–",r.cls])),tbl(["SKU",`Sales (${U})`],topI.map(r=>[esc(r.code),nq.format(r.v)])),"full"));
+  {const q=(S.dash.iq||"").toLowerCase(),all=D.itemRows.filter(r=>r.v>0&&(!q||String(r.code).toLowerCase().includes(q)||String(r.name).toLowerCase().includes(q)||String(r.cat).toLowerCase().includes(q))),cap=200,
+     L3=D.L3,ml=L3.map(i=>esc(monLabel(D.months[i]))),
+     rowsI=all.slice(0,cap).map(r=>[`<span class="mono">${esc(r.code)}</span> ${esc(r.name)}`,esc(r.cat),...L3.map(i=>nq.format(r.a[i]||0)),nq.format(L3.reduce((s,i)=>s+(r.a[i]||0),0)/L3.length),`<b>${nq.format(r.v)}</b>`,n2.format(r.t),r.p3?pctS(r.ch/r.p3):"–",r.cls]),
+     head=["Final Code / Name","Category",...ml,"Avg last 3",`Period (${U})`,"Metric tons","Last 3 vs prior 3","Class"],
+     box=`<div class="bar" style="margin:0 0 8px"><input type="search" id="diq" placeholder="Search code, name or category" value="${esc(S.dash.iq||"")}" aria-label="Search items"><span class="muted">${n0.format(all.length)} items${all.length>cap?`, first ${cap} shown; all are in the downloads`:""}</span></div>`,
+     t=`<div class="hscroll" style="max-height:520px;overflow:auto">${tbl(head,rowsI)}</div>`;
+   html.push(dcard("items","Item-wise sales",`Every Final Code sold in the period, biggest first`,box+t,box+t,"full"))}
   /* decisions */
   const dec=[];const enough=D.P3!=null;
   const rf=[...D.risers.map(r=>({label:`${r.code} ${r.name}`,v:r.ch,tip:[["Last 3 months",nq.format(r.l3),"--dpos","bar"],["3 months before",nq.format(r.p3),"",""],["Change",(r.ch>=0?"+":"")+nq.format(r.ch)+" ("+(r.p3?pctS(r.ch/r.p3):"new")+")","",""]]})),
@@ -1780,7 +1794,7 @@ function saveLast3(){if(!S.hist||!S.hist.length){toast("Upload the sales history
   const pos=new Map();if(full)full.code.forEach((c,i)=>pos.set(String(c),i));const nm=c=>{const i=pos.get(c);return i==null?"(not in item master)":full.name[i]};
   const head=lead=>[...lead,"Brand","Category","Sub Category","Case Lot","SCM PIC","Item Status",...mL.map(m=>`${m} (${U})`),`Total 3 months (${U})`,`Average per month (${U})`];
   const vals=a=>{const v=L.map(i=>a[i]||0),t=v.reduce((x,y)=>x+y,0);return [...v.map(r2x),r2x(t),r2x(t/L.length)]};
-  const items=[head(["Final Code","Final Name"]),...D.itemRows.filter(r=>L.some(i=>r.a[i])).sort((x,y)=>L.reduce((s,i)=>s+y.a[i],0)-L.reduce((s,i)=>s+x.a[i],0)).map(r=>[r.code,nm(r.code),...info(pos.get(r.code)),...vals(r.a)])];
+  const tn=r=>r.ta?+L.reduce((s,i)=>s+r.ta[i],0).toFixed(3):0,items=[[...head(["Final Code","Final Name"]),"Metric tons (3 months)","Metric tons per month"],...D.itemRows.filter(r=>L.some(i=>r.a[i])).sort((x,y)=>L.reduce((s,i)=>s+y.a[i],0)-L.reduce((s,i)=>s+x.a[i],0)).map(r=>[r.code,nm(r.code),...info(pos.get(r.code)),...vals(r.a),tn(r),+(tn(r)/L.length).toFixed(3)])];
   const depName=id=>(S.D.cfg.depots.find(d=>d.id===id)||{name:id}).name,byDep=new Map(),byCh=new Map(),chN=new Map(D.chRows.map(c=>[c.k,c.name]));
   D.ser.forEach((a,k)=>{const [code,ck,dep]=k.split(D.SEP);if(!L.some(i=>a[i]))return;const add=(M,key)=>{let b=M.get(key);if(!b)M.set(key,b=new Float64Array(D.nM));for(const i of L)b[i]+=a[i]};add(byDep,code+D.SEP+dep);add(byCh,code+D.SEP+ck)});
   const rowsOf=(M,lbl)=>[...M.entries()].map(([k,a])=>{const [code,x]=k.split(D.SEP);return [code,nm(code),lbl(x),...info(pos.get(code)),...vals(a)]}).sort((x,y)=>String(x[0]).localeCompare(String(y[0]))||String(x[2]).localeCompare(String(y[2])));
@@ -1788,9 +1802,9 @@ function saveLast3(){if(!S.hist||!S.hist.length){toast("Upload the sales history
   save(`Sales last 3 months ${stamp()}.xlsx`,[["Item-wise",items,null,{subtotal:true}],["Item x Depot",deps,null,{subtotal:true}],["Item x Channel",chs,null,{subtotal:true}]])}
 function saveDashboard(){if(!S.hist||!S.hist.length){toast("Upload the sales history first.");return}const D=dashData(),mL=D.months.map(monLabel),r2x=v=>+v.toFixed(2);
   const months=[["Month",...D.chRows.map(c=>c.name),"Total"],...D.months.map((m,i)=>[mL[i],...D.chRows.map(c=>r2x(c.a[i])),r2x(D.tot[i])])];
-  const deps=[["Depot","Period sales","Last 3 months","3 months before","Change %","Stock today","Days of cover"],...D.depRows.map(d=>[d.name,r2x(d.v),r2x(d.l3),d.p3==null?"":r2x(d.p3),d.g==null?"":+(d.g*100).toFixed(1),r2x(d.st),d.cover==null?"":Math.round(d.cover)])];
+  const deps=[["Depot","Period sales","Metric tons","Last 3 months","3 months before","Change %","Stock today","Days of cover"],...D.depRows.map(d=>[d.name,r2x(d.v),+(d.t||0).toFixed(3),r2x(d.l3),d.p3==null?"":r2x(d.p3),d.g==null?"":+(d.g*100).toFixed(1),r2x(d.st),d.cover==null?"":Math.round(d.cover)])];
   const cats=[["Category","Period sales","Share %"],...D.catRows.map(c=>[c.name,r2x(c.v),D.total?+(c.v/D.total*100).toFixed(2):0])];
-  const skus=[["Item Code","Item Name","Brand","Category","Sub-Category","Period sales","Share %","ABC class","Last 3 months","3 months before","Change",...mL],...D.itemRows.map(r=>[r.code,r.name,r.brand,r.cat,r.sub,r2x(r.v),D.total?+(r.v/D.total*100).toFixed(3):0,r.cls,r2x(r.l3),r.p3==null?"":r2x(r.p3),r.ch==null?"":r2x(r.ch),...Array.from(r.a,r2x)])];
+  const skus=[["Item Code","Item Name","Brand","Category","Sub-Category","Period sales","Metric tons","Share %","ABC class","Last 3 months","3 months before","Change",...mL],...D.itemRows.map(r=>[r.code,r.name,r.brand,r.cat,r.sub,r2x(r.v),+(r.t||0).toFixed(3),D.total?+(r.v/D.total*100).toFixed(3):0,r.cls,r2x(r.l3),r.p3==null?"":r2x(r.p3),r.ch==null?"":r2x(r.ch),...Array.from(r.a,r2x)])];
   const dead=[["Item Code","Item Name","Category","POC","Stock (phy+transit)","CBM","MT"],...D.dead.map(x=>[x.code,x.name,x.cat,x.poc,r2x(x.st),+x.cbm.toFixed(3),+x.mt.toFixed(3)])];
   const F=D.FC,depN=id=>(S.D.cfg.depots.find(d=>d.id===id)||{name:id}).name,full=DFv().items,fpos=new Map();if(full)full.code.forEach((c,i)=>fpos.set(String(c),i));
   const L3h=D.L3.map(i=>mL[i]),stat=[["Item Code","Item Name","Channel","Depot",...L3h,"Weighted average","Season factor",`Forecast ${monLabel(F.month)}`],...F.lines.map(l=>{const i=fpos.get(l.code);return [l.code,i==null?"":full.name[i],l.ck==null?"":(D.FC.byCh.find(c=>c.k===l.ck)||{name:l.ck}).name,depN(l.dep),...D.L3.map(j=>r2x(l.a[j])),r2x(l.base),+l.f.toFixed(3),r2x(l.v)]})];
@@ -2733,6 +2747,7 @@ document.addEventListener("input",e=>{const t=e.target;
   if(t.id==="msq"){const q=t.value.trim().toLowerCase();document.querySelectorAll(".mslist label").forEach(b=>{b.hidden=!!q&&!b.dataset.t.includes(q)});return}
   if(t.id==="smsg"||t.id==="ssub"){if(t.id==="smsg")S.snd.msg=t.value;else S.snd.sub=t.value;const m=$("mailto");
     if(m){const to=S.mail.filter(p=>S.snd.to.has(p.email)).map(p=>p.email).join(",");m.href=`mailto:${encodeURIComponent(to)}?subject=${encodeURIComponent($("ssub").value)}&body=${encodeURIComponent($("smsg").value)}`}return}
+  if(t.id==="diq"){S.dash.iq=t.value;clearTimeout(S.qt);S.qt=setTimeout(render,200);return}
   if(t.id==="q"){S.q=t.value;clearTimeout(S.qt);S.qt=setTimeout(render,S.res&&S.res.n>800?350:120)}
   else if(t.dataset.dp!==undefined){const ed=editCfg(),j=+t.dataset.dp,d=ed.depots[j];d[t.dataset.f]=t.value;S.dirty=true;
     const days=Core.num(d.safety)+Core.num(d.transit)+Core.num(d.freq),c=$("dp-cov-"+j);if(c)c.textContent=`${n2.format(days)} days, ${n1.format(days/(Core.num(ed.workDays)||26)*100)}%`}
