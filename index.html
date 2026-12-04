@@ -1726,7 +1726,7 @@ function viewDashboard(){ensureHist();const m=S.meta.get("hsale");
   const depB=D.depRows.slice(0,12).map(d=>({label:d.name,v:d.v,note:d.g==null?"":pctS(d.g)})),catB=D.catRows.slice(0,10).map(c=>({label:c.name,v:c.v,note:D.total?n0.format(c.v/D.total*100)+"%":""}));
   const topI=D.itemRows.filter(r=>r.v>0).slice(0,10);
   const html=[];
-  html.push(dcard("trend","Monthly sales",`All channels and depots in the filters, ${U}`,tr,tbl(["Month",`Sales (${U})`],trendIx.map(i=>[esc(mL[i]),nq.format(D.tot[i])])),"full"));
+  html.push(dcard("trend","Monthly sales",`All channels and depots in the filters: ${U} (top) and metric tons (bottom)`,tr+`<h4 style="margin:10px 0 2px">Metric tons</h4>`+lineChart(trendIx.map(i=>mL[i]),trendIx.map(i=>+D.tTot[i].toFixed(2)),fullW,"Sales, metric tons"),tbl(["Month",`Sales (${U})`,"Metric tons"],trendIx.map(i=>[esc(mL[i]),nq.format(D.tot[i]),n2.format(D.tTot[i])])),"full"));
   html.push(dcard("ch","Sales by channel, month by month",`Top ${top.length} channels${rest.length?" and Other":""}`,legend+stackCols(trendIx.map(i=>mL[i]),series,fullW,"Sales by channel"),chTable,"full"));
   {const cb=D.chRows.filter(c=>c.v>0).map(c=>({label:c.name,v:c.v,note:D.total?n0.format(c.v/D.total*100)+"%":""}));
    html.push(dcard("chtot","Total sales by channel",`Period total, share and metric tons`,cb.length?hBars(cb,fullW,"Total sales by channel",v=>nc.format(v)):`<p class="muted">No sales in the period.</p>`,
