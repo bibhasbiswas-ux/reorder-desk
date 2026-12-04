@@ -601,7 +601,7 @@ let long=false,hasHead=false;
       return [["Factory order",[head,...(it?it.code.map((c,i)=>[c,it.name[i],it.brand[i],it.cat[i],it.sub[i],it.wgt[i],it.cbm[i],it.csLot[i]]):[])]]]}
     if(kind==="fg")return [["Factory FG",[["Item Code","FG Qty (Cases)"],...items.map(r=>[r[0]])]]];
     if(kind==="fcarch")return templateBook("forecast",D);
-    if(kind==="hsale")return [["Sales history",[["Final Code","Final Item Name","Month","Final Sales Channel","Sub Depot","Qty"]]],lists([["Sales Channel",cfg.saleCh]])];
+    if(kind==="hsale")return [["Sales history",[["Final Code","Final Sales Channel","Sub Depot","Qty","Month"]]],lists([["Sales Channel",cfg.saleCh]])];
     if(kind==="ecomsku")return [["Ecom SKUs",[["Item Code","Item Name"]]]];
     if(kind==="dplan")return [["Factory direct plan",[["Item Code","Plan Qty (Cases)"],...items.map(r=>[r[0]])]]];
     if(kind==="ecomplan")return [["Ecom direct plan",[["Item Code","Item Name","Depot","Plan Qty (Pcs)"]]],lists([])];
@@ -794,7 +794,7 @@ items:"Item number, Item name, Brand, Item Type, Final Code, Final Item Name, BO
   ecomplan:"One row per item and depot: Item Code, Item Name, Depot, Plan Qty in pcs. Ecom POs planned direct from the factory. Taken off the factory FG and off that depot's Ecom open PO.",
   dplan:"One row per item: Item Code and Plan Qty in cases. Other direct dispatches planned from the factory. Taken off the factory FG only.",
   ecomsku:"One row per item: Item Code (Item Name optional). The SKUs sold on Ecom. Used by the Ecom stock over PO report. Upload again when the list changes.",
-  hsale:"One row per item, month, channel and depot: Final Code (or Item Code), Month (or Date), Final Sales Channel, Sub Depot, Qty in pcs. Feeds the Dashboard. Load as many months as you like (6 months, 2 years…); each upload replaces only the months in it.",
+  hsale:"One row per item, channel, depot and month: Final Code, Final Sales Channel, Sub Depot, Qty (pcs), Month. Feeds the Dashboard. Load as many months as you like (6 months, 2 years…); each upload replaces only the months in it.",
   fcarch:"Same layout as the forecast. The forecast to check, for the Forecast accuracy report (forecast vs the MTD sale uploaded): you pick its month when you upload."};
 
 /* ---------- session and data ---------- */
