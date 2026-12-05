@@ -2399,6 +2399,7 @@ function ivRows(i){const st=ivSt(),R=S.res,it=S.wD.items,code=String(it.code[i])
   const totA=new Float64Array(Hs.nM);m.forEach(a=>a.forEach((x,k)=>totA[k]+=x));const tp=past(totA);
   const tot={name:"Total",past:tp.v,mon:tp.mon,phy:rows.reduce((s,r)=>s+r.phy,0),tr:rows.reduce((s,r)=>s+r.tr,0),po:rows.reduce((s,r)=>s+r.po,0),mtd:rows.reduce((s,r)=>s+r.mtd,0)};
   return {rows,tot,idx,months:Hs.months,n}}
+const ivCov=r=>{const have=(r.phy||0)+(r.tr||0)+(r.mtd||0);return r.past>0?{pct:have/r.past*100,short:have<r.past}:{pct:null,short:false}};
 const ivPastHead=()=>{const st=ivSt(),pl=IVPER.find(p=>p[0]===st.per)[1];return st.per==="1"?`${pl} sale`:st.mode==="max"?`Highest month, ${pl.toLowerCase()}`:`Average per month, ${pl.toLowerCase()}`};
 function viewItemView(){ensureHist();const st=ivSt(),R=S.res,hm=S.meta.get("hsale"),hLoading=!!hm&&!S.hist;
   if(!R){return `<div class="panel pad"><p class="muted">Upload the item master, stock, open PO and MTD sale first.</p></div>`}
@@ -2414,17 +2415,18 @@ function viewItemView(){ensureHist();const st=ivSt(),R=S.res,hm=S.meta.get("hsal
   if(i==null){return h+`<div class="panel pad" style="margin-top:12px"><p class="muted">Search for an item above and pick it to see it at every location.</p></div>`}
   const D=ivRows(i),f=x=>nq.format(x),ml=D.idx.map(k=>monLabel(D.months[k]));
   const info=[["Final Code",it.code[i]],["Name",it.name[i]],["Category",it.cat[i]],["Sub Category",it.sub[i]],["Case Lot",it.csLot[i]],["SCM PIC",it.poc[i]],["Status",it.status[i]]].filter(x=>x[1]!=null&&x[1]!=="");
-  const row=(r,b)=>`<tr${b?' class="tot"':""}><td>${b?"<b>"+esc(r.name)+"</b>":esc(r.name)}</td><td class="n">${f(r.past)}${r.mon?` <span class="muted">(${esc(r.mon)})</span>`:""}</td><td class="n">${f(r.phy)}</td><td class="n">${f(r.tr)}</td><td class="n">${f(r.po)}</td><td class="n">${f(r.mtd)}</td></tr>`;
+  const row=(r,b)=>{const c=ivCov(r);return `<tr${b?' class="tot"':""}><td>${b?"<b>"+esc(r.name)+"</b>":esc(r.name)}</td><td class="n">${f(r.past)}${r.mon?` <span class="muted">(${esc(r.mon)})</span>`:""}</td><td class="n">${f(r.phy)}</td><td class="n">${f(r.tr)}</td><td class="n">${f(r.po)}</td><td class="n">${f(r.mtd)}</td>
+    <td class="n">${c.pct==null?"–":(c.short?`<b style="color:#e5484d">${n0.format(c.pct)}%</b>`:n0.format(c.pct)+"%")}</td><td style="text-align:center;width:28px">${c.short?`<span title="Stock + transit + MTD sale is below past sale" style="display:inline-block;width:10px;height:10px;border-radius:50%;background:#e5484d"></span>`:""}</td></tr>`};
   h+=`<div class="panel pad" style="margin-top:12px"><div style="display:flex;flex-wrap:wrap;gap:6px 22px;margin-bottom:12px">${info.map(([k,x])=>`<div><div class="muted" style="font-size:12px">${k}</div><div><b>${esc(x)}</b></div></div>`).join("")}</div>
-    <p class="muted" style="margin-bottom:8px">All figures in ${U}. Past sale: ${esc(ivPastHead().toLowerCase())}${D.n?` (${esc(ml[0])}${D.n>1?" – "+esc(ml[ml.length-1]):""})`:""}, from the sales history. Stock, open PO and MTD sale are from today's uploads.</p>
-    <div class="hscroll"><table class="mini"><thead><tr><th>Location</th><th class="n">${hLoading?"Past sale (loading…)":esc(ivPastHead())}</th><th class="n">Current physical stock</th><th class="n">Transit stock</th><th class="n">Open PO</th><th class="n">MTD sale</th></tr></thead>
+    <p class="muted" style="margin-bottom:8px">All figures in ${U}. Past sale: ${esc(ivPastHead().toLowerCase())}${D.n?` (${esc(ml[0])}${D.n>1?" – "+esc(ml[ml.length-1]):""})`:""}, from the sales history. Stock, open PO and MTD sale are from today's uploads. The % is (physical stock + transit stock + MTD sale) ÷ past sale; a <span style="display:inline-block;width:9px;height:9px;border-radius:50%;background:#e5484d"></span> red point marks a location where it is below past sale.</p>
+    <div class="hscroll"><table class="mini"><thead><tr><th>Location</th><th class="n">${hLoading?"Past sale (loading…)":esc(ivPastHead())}</th><th class="n">Current physical stock</th><th class="n">Transit stock</th><th class="n">Open PO</th><th class="n">MTD sale</th><th class="n" title="(Physical stock + transit stock + MTD sale) ÷ past sale">Stock + transit + MTD vs past sale</th><th aria-label="Flag"></th></tr></thead>
     <tbody>${D.rows.map(r=>row(r)).join("")}${row(D.tot,true)}</tbody></table></div></div>`;
   return h}
 function saveItemView(){const R=S.res;if(!R)return;if(S.meta.get("hsale")&&!S.hist){ensureHist();toast("Loading the sales history. Press the button again in a moment.");return}const it=S.wD.items,U=UL(),ph=`${ivPastHead()} (${U})`;
-  const head=["Final Code","Final Name","Category","Sub Category","Case Lot","SCM PIC","Location",ph,...(ivSt().mode==="max"&&ivSt().per!=="1"?["Highest month"]:[]),`Current physical stock (${U})`,`Transit stock (${U})`,`Open PO (${U})`,`MTD sale (${U})`];
+  const head=["Final Code","Final Name","Category","Sub Category","Case Lot","SCM PIC","Location",ph,...(ivSt().mode==="max"&&ivSt().per!=="1"?["Highest month"]:[]),`Current physical stock (${U})`,`Transit stock (${U})`,`Open PO (${U})`,`MTD sale (${U})`,"Stock + transit + MTD vs past sale %","Below past sale"];
   const r2=v=>+(+v||0).toFixed(2),out=[head],sum=[head];
   for(let i=0;i<R.n;i++){const D=ivRows(i),base=[it.code[i],it.name[i],it.cat[i]||"",it.sub[i]||"",Core.num(it.csLot[i])||"",it.poc[i]||""],mx=head.includes("Highest month");
-    const line=r=>[...base,r.name,r2(r.past),...(mx?[r.mon]:[]),r2(r.phy),r2(r.tr),r2(r.po),r2(r.mtd)];
+    const line=r=>{const c=ivCov(r);return [...base,r.name,r2(r.past),...(mx?[r.mon]:[]),r2(r.phy),r2(r.tr),r2(r.po),r2(r.mtd),c.pct==null?"No past sale":+c.pct.toFixed(1),c.short?"Yes":""]};
     const any=D.rows.some(r=>r.past||r.phy||r.tr||r.po||r.mtd);if(!any)continue;D.rows.forEach(r=>{if(r.past||r.phy||r.tr||r.po||r.mtd)out.push(line(r))});sum.push(line(D.tot))}
   save(`Item overall view ${stamp()}.xlsx`,[["Item x Location",out,null,{subtotal:true}],["Item total",sum,null,{subtotal:true}]])}
 
