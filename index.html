@@ -1573,7 +1573,7 @@ function saveGA(){const v="gal",pc=lowPct(v),U=lowData(v),it=S.wD.items;
 /* ---------- dashboard (sales history) ---------- */
 /* sales history is loaded only when the Dashboard (or its upload) is opened, to keep page loads light */
 function ensureHist(){if(S.histOn||S.sess.state!=="ready")return;S.histOn=true;
-  S.unsubs.push(Store.watch("hsale",m=>{S.raw.hsale=m;S.hist=assembleHist(m);S.dashCache=null;if(S.tab==="dashboard"||(S.tab==="reports"&&S.rep.view==="fa"))render()},()=>toast("Lost the live connection. Reload the page to see the latest figures.")))}
+  S.unsubs.push(Store.watch("hsale",m=>{S.raw.hsale=m;S.hist=assembleHist(m);S.dashCache=null;if(S.tab==="dashboard"||S.tab==="itemview"||(S.tab==="reports"&&S.rep.view==="fa"))render()},()=>toast("Lost the live connection. Reload the page to see the latest figures.")))}
 function assembleHist(m){const g=new Map();m.forEach((d,id)=>{const [b,k]=String(id).split("~");if(!g.has(b))g.set(b,[]);g.get(b).push([k?+k:0,d])});
   const out=[];g.forEach((list,b)=>{const p0=(list.find(x=>x[0]===0)||[])[1];if(!p0||!Array.isArray(p0.codes))return;let r=[];
     for(let k=0;k<(p0.parts||1);k++){const x=list.find(y=>y[0]===k&&y[1].up===p0.up);if(!x)return;r=r.concat(x[1].r||[])}
@@ -2400,7 +2400,7 @@ function ivRows(i){const st=ivSt(),R=S.res,it=S.wD.items,code=String(it.code[i])
   const tot={name:"Total",past:tp.v,mon:tp.mon,phy:rows.reduce((s,r)=>s+r.phy,0),tr:rows.reduce((s,r)=>s+r.tr,0),po:rows.reduce((s,r)=>s+r.po,0),mtd:rows.reduce((s,r)=>s+r.mtd,0)};
   return {rows,tot,idx,months:Hs.months,n}}
 const ivPastHead=()=>{const st=ivSt(),pl=IVPER.find(p=>p[0]===st.per)[1];return st.per==="1"?`${pl} sale`:st.mode==="max"?`Highest month, ${pl.toLowerCase()}`:`Average per month, ${pl.toLowerCase()}`};
-function viewItemView(){const st=ivSt(),R=S.res;
+function viewItemView(){ensureHist();const st=ivSt(),R=S.res,hm=S.meta.get("hsale"),hLoading=!!hm&&!S.hist;
   if(!R){return `<div class="panel pad"><p class="muted">Upload the item master, stock, open PO and MTD sale first.</p></div>`}
   const it=S.wD.items,pos=new Map(it.code.map((c,i)=>[String(c),i])),i=pos.get(String(st.code)),U=UL();
   const sel=(id,opts,val,lbl)=>`<label class="chk">${lbl} <select id="${id}">${opts.map(([k,l])=>`<option value="${k}" ${val===k?"selected":""}>${l}</option>`).join("")}</select></label>`;
@@ -2410,17 +2410,17 @@ function viewItemView(){const st=ivSt(),R=S.res;
     ${sel("ivper",IVPER,st.per,"Past sale")}${st.per==="1"?"":sel("ivmode",IVMODE,st.mode,"Show")}
     ${Store.canSave()?`<button class="btn" data-act="ivdl">Download all items (Excel)</button>`:""}</div>
     ${hits.length?`<div class="ivhits" style="display:flex;flex-wrap:wrap;gap:6px;margin-top:10px">${hits.map(j=>`<button class="btn" data-act="ivpick" data-c="${esc(it.code[j])}"><span class="mono">${esc(it.code[j])}</span> ${esc(it.name[j])}</button>`).join("")}</div>`:q?`<p class="muted" style="margin-top:8px">No item matches “${esc(st.q)}”.</p>`:""}
-    ${(S.hist||[]).length?"":`<p class="muted" style="margin-top:8px">No sales history uploaded yet, so past sale shows 0. Upload it under Data upload → Sales history.</p>`}</div>`;
+    ${hLoading?`<p class="muted" style="margin-top:8px">Loading the sales history…</p>`:(S.hist||[]).length?"":`<p class="muted" style="margin-top:8px">No sales history uploaded yet, so past sale shows 0. Upload it under Data upload → Sales history.</p>`}</div>`;
   if(i==null){return h+`<div class="panel pad" style="margin-top:12px"><p class="muted">Search for an item above and pick it to see it at every location.</p></div>`}
   const D=ivRows(i),f=x=>nq.format(x),ml=D.idx.map(k=>monLabel(D.months[k]));
   const info=[["Final Code",it.code[i]],["Name",it.name[i]],["Category",it.cat[i]],["Sub Category",it.sub[i]],["Case Lot",it.csLot[i]],["SCM PIC",it.poc[i]],["Status",it.status[i]]].filter(x=>x[1]!=null&&x[1]!=="");
   const row=(r,b)=>`<tr${b?' class="tot"':""}><td>${b?"<b>"+esc(r.name)+"</b>":esc(r.name)}</td><td class="n">${f(r.past)}${r.mon?` <span class="muted">(${esc(r.mon)})</span>`:""}</td><td class="n">${f(r.phy)}</td><td class="n">${f(r.tr)}</td><td class="n">${f(r.po)}</td><td class="n">${f(r.mtd)}</td></tr>`;
   h+=`<div class="panel pad" style="margin-top:12px"><div style="display:flex;flex-wrap:wrap;gap:6px 22px;margin-bottom:12px">${info.map(([k,x])=>`<div><div class="muted" style="font-size:12px">${k}</div><div><b>${esc(x)}</b></div></div>`).join("")}</div>
     <p class="muted" style="margin-bottom:8px">All figures in ${U}. Past sale: ${esc(ivPastHead().toLowerCase())}${D.n?` (${esc(ml[0])}${D.n>1?" – "+esc(ml[ml.length-1]):""})`:""}, from the sales history. Stock, open PO and MTD sale are from today's uploads.</p>
-    <div class="hscroll"><table class="mini"><thead><tr><th>Location</th><th class="n">${esc(ivPastHead())}</th><th class="n">Current physical stock</th><th class="n">Transit stock</th><th class="n">Open PO</th><th class="n">MTD sale</th></tr></thead>
+    <div class="hscroll"><table class="mini"><thead><tr><th>Location</th><th class="n">${hLoading?"Past sale (loading…)":esc(ivPastHead())}</th><th class="n">Current physical stock</th><th class="n">Transit stock</th><th class="n">Open PO</th><th class="n">MTD sale</th></tr></thead>
     <tbody>${D.rows.map(r=>row(r)).join("")}${row(D.tot,true)}</tbody></table></div></div>`;
   return h}
-function saveItemView(){const R=S.res;if(!R)return;const it=S.wD.items,U=UL(),ph=`${ivPastHead()} (${U})`;
+function saveItemView(){const R=S.res;if(!R)return;if(S.meta.get("hsale")&&!S.hist){ensureHist();toast("Loading the sales history. Press the button again in a moment.");return}const it=S.wD.items,U=UL(),ph=`${ivPastHead()} (${U})`;
   const head=["Final Code","Final Name","Category","Sub Category","Case Lot","SCM PIC","Location",ph,...(ivSt().mode==="max"&&ivSt().per!=="1"?["Highest month"]:[]),`Current physical stock (${U})`,`Transit stock (${U})`,`Open PO (${U})`,`MTD sale (${U})`];
   const r2=v=>+(+v||0).toFixed(2),out=[head],sum=[head];
   for(let i=0;i<R.n;i++){const D=ivRows(i),base=[it.code[i],it.name[i],it.cat[i]||"",it.sub[i]||"",Core.num(it.csLot[i])||"",it.poc[i]||""],mx=head.includes("Highest month");
