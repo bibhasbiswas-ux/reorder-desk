@@ -1608,8 +1608,9 @@ function dashData(){const H=histMtd(),ds=S.dash,key=[S.unit,ds.per,ds.ch,ds.dep,
       a=depM.get(dep);if(!a)depM.set(dep,a=new Float64Array(nM));a[mi]+=q;
       a=item.get(code);if(!a)item.set(code,a=new Float64Array(nM));a[mi]+=q;
       const sk=code+SEP+ck+SEP+dep;a=ser.get(sk);if(!a)ser.set(sk,a=new Float64Array(nM));a[mi]+=q}});
-  const per=ds.per==="all"?nM:Math.min(nM,+ds.per||6),sel=[];for(let i=nM-per;i<nM;i++)sel.push(i);
-  const prev=nM-2*per>=0?Array.from({length:per},(_,j)=>nM-2*per+j):null;
+  /* the period is complete months only; the MTD month is shown on its own */
+  const per=ds.per==="all"?nC:Math.min(nC,+ds.per||6),sel=[];for(let i=nC-per;i<nC;i++)sel.push(i);
+  const prev=nC-2*per>=0?Array.from({length:per},(_,j)=>nC-2*per+j):null;
   const sumI=(a,ix)=>ix.reduce((s,i)=>s+(a[i]||0),0),L3=nC>=3?[nC-3,nC-2,nC-1]:sel.filter(i=>i<nC),P3=nC>=6?[nC-6,nC-5,nC-4]:null;
   const total=sumI(tot,sel),prevTot=prev?sumI(tot,prev):null;
   const itemRows=[];item.forEach((a,code)=>{const i=fpos.get(code),v=sumI(a,sel),l3=sumI(a,L3),p3=P3?sumI(a,P3):null;
@@ -1752,13 +1753,19 @@ function viewDashboard(){ensureHist();const m=S.meta.get("hsale");
     ${Store.canSave()?`<label class="chk">Month-wise sale <select id="dmw">${Array.from({length:12},(_,k)=>k+1).map(k=>`<option value="${k}" ${String(ds.mw||3)===String(k)?"selected":""}>Last ${k} month${k>1?"s":""}</option>`).join("")}</select></label><button class="btn" data-act="dl3m">Download month-wise sale (Excel)</button><button class="btn" data-act="dldash">Download (Excel)</button>`:""}</div>`;
   const selL=D.sel.map(i=>monLabel(D.months[i])),delta=D.prevTot?(D.total-D.prevTot)/D.prevTot:null,mom=D.before?(D.latest-D.before)/D.before:null;
   const dTxt=(v,lbl)=>v==null?`<span class="muted">${lbl}: not enough history</span>`:`<span class="${v>=0?"up":"down"}">${v>=0?"▲":"▼"} ${pctS(v)}</span> <span class="muted">${lbl}</span>`;
-  const kpi=`<div class="kpis"><div class="kpi hero"><div class="kl">Sales, ${esc(selL[0])} – ${esc(selL[selL.length-1])}</div><div class="kv">${nc.format(D.total)}<small> ${U}</small></div><div class="kd">${dTxt(delta,`vs the ${D.per} months before`)}</div></div>
+  const MT=D.nC<D.nM?mtdDash(D):null,mtdRow=MT?(()=>{const T=MT.T,mon=MT.day.toLocaleDateString("en-IN",{month:"short"}),lm=MT.pi<0?"":monLabel(MT.pk),pc=v=>v==null?"–":(v>=0?"+":"")+n0.format(v*100)+"%";
+      return `<h2 class="dsec">This month: ${esc(monLabel(D.months[D.nM-1]))} (1–${MT.dd} ${esc(mon)})</h2><div class="kpis" style="margin-bottom:14px">
+      <div class="kpi hero"><div class="kl">MTD sale, 1–${MT.dd} ${esc(mon)}</div><div class="kv">${nc.format(T.v)}<small> ${U}</small></div><div class="kd muted">${n1.format(T.t)} MT · ${nc.format(MT.dd?T.v/MT.dd:0)} per day</div></div>
+      <div class="kpi"><div class="kl">Projected month at this pace</div><div class="kv">${nc.format(T.proj)}</div><div class="kd muted">MTD ÷ ${MT.dd} days × ${MT.dim}</div></div>
+      <div class="kpi"><div class="kl">${lm?`Achieved vs ${esc(lm)}`:"Achieved vs last month"}</div><div class="kv">${T.ach==null?"–":n0.format(T.ach*100)+"%"}</div><div class="kd muted">${lm?`${esc(lm)}: ${nc.format(T.last)} ${U}`:"Last month not in history"}</div></div>
+      <div class="kpi"><div class="kl">Daily pace vs ${lm?esc(lm):"last month"}</div><div class="kv">${pc(T.pace)}</div><div class="kd muted">sale per day, this month vs last</div></div></div><h2 class="dsec">Sales history (complete months)</h2>`})():"";
+  const kpi=mtdRow+`<div class="kpis"><div class="kpi hero"><div class="kl">Sales, ${esc(selL[0])} – ${esc(selL[selL.length-1])}</div><div class="kv">${nc.format(D.total)}<small> ${U}</small></div><div class="kd">${dTxt(delta,`vs the ${D.per} months before`)}</div></div>
     <div class="kpi"><div class="kl">Average per month</div><div class="kv">${nc.format(D.total/Math.max(1,D.sel.length))}</div></div>
-    <div class="kpi"><div class="kl">Latest month, ${esc(monLabel(D.months[D.nM-1]))}</div><div class="kv">${nc.format(D.latest)}</div><div class="kd">${dTxt(mom,"vs month before")}</div></div>
+    <div class="kpi"><div class="kl">Latest month, ${esc(monLabel(D.months[D.nC-1]))}</div><div class="kv">${nc.format(D.latest)}</div><div class="kd">${dTxt(mom,"vs month before")}</div></div>
     <div class="kpi"><div class="kl">Sales in metric tons</div><div class="kv">${n1.format(D.ton)}<small> MT</small></div><div class="kd muted">${n1.format(D.ton/Math.max(1,D.sel.length))} MT per month${D.noWgt.size?` · ${n0.format(D.noWgt.size)} SKUs without Case Wgt`:""}</div></div>
     <div class="kpi"><div class="kl">SKUs sold in period</div><div class="kv">${n0.format(D.active)}</div><div class="kd muted">A class ${n0.format(D.abc.A.n)} SKUs = ${D.total?n0.format(D.abc.A.v/D.total*100):0}% of sales</div></div></div>`;
   /* charts */
-  const mL=D.months.map(monLabel),trendIx=D.sel,tr=lineChart(trendIx.map(i=>mL[i]),trendIx.map(i=>D.tot[i]),fullW,`Sales, ${U}`);
+  const mL=D.months.map(monLabel),trendIx=D.nC<D.nM?[...D.sel,D.nM-1]:D.sel,tr=lineChart(trendIx.map(i=>mL[i]),trendIx.map(i=>D.tot[i]),fullW,`Sales, ${U}`);
   const top=D.chRows.slice(0,7),rest=D.chRows.slice(7),series=top.map((c,j)=>({name:c.name,c:"--s"+(j+1),vals:trendIx.map(i=>c.a[i])}));if(rest.length)series.push({name:"Other",c:"--s8",vals:trendIx.map(i=>rest.reduce((s,c)=>s+c.a[i],0))});
   const legend=`<div class="legend">${series.map(x=>`<span><i style="background:var(${x.c})"></i>${esc(x.name)}</span>`).join("")}</div>`;
   const chTable=tbl(["Month",...series.map(x=>esc(x.name)),"Total"],trendIx.map((i,k)=>[esc(mL[i]),...series.map(x=>nq.format(x.vals[k])),nq.format(D.tot[i])]));
