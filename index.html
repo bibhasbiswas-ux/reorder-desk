@@ -1044,7 +1044,7 @@ function addItemInfo(sheets){if(!S.D||!S.D.items)return sheets;const info=itemIn
       if(merges)merges=merges.map(m=>({s:{...m.s,c:m.s.c>=p?m.s.c+1:m.s.c},e:{...m.e,c:m.e.c>=p?m.e.c+1:m.e.c}}))});
     return [name,aoa,merges,sh[3]]})}
 /* a "Subtotal" row above the table: Excel SUBTOTAL(9, …) for every number column, so it follows the filters */
-function withSubtotal(aoa,merges){let h=0;for(let r=0;r<Math.min(aoa.length,4);r++){const k=(aoa[r]||[]).map(Core.key);if(k.includes("itemcode")||k.includes("depot")){h=r;break}}
+function withSubtotal(aoa,merges){let h=0;for(let r=0;r<Math.min(aoa.length,4);r++){const k=(aoa[r]||[]).map(Core.key);if(k.includes("itemcode")||k.includes("finalcode")||k.includes("depot")){h=r;break}}
   const first=h+1,last=aoa.length-1;if(last<first)return {aoa,merges,f:[]};const w=Math.max(...aoa.map(r=>(r||[]).length)),fx=[],row=new Array(w).fill("");row[0]="Subtotal (follows filters)";
   for(let c=1;c<w;c++){let num=false,sum=0;for(let r=first;r<=last;r++){const v=(aoa[r]||[])[c];if(typeof v==="number"){num=true;sum+=v}}
     const hk=Core.key((aoa[h]||[])[c]);if(num&&!/%/.test(String((aoa[h]||[])[c]||""))&&!["caselot","poagedays","mrp","casewgt","cbmpercase"].includes(hk)){row[c]=+sum.toFixed(3);fx.push({c,f:`SUBTOTAL(9,${XLSX.utils.encode_col(c)}${first+2}:${XLSX.utils.encode_col(c)}${last+2})`})}}
@@ -1800,8 +1800,15 @@ function saveLast3(){if(!S.hist||!S.hist.length){toast("Upload the sales history
   const depName=id=>(S.D.cfg.depots.find(d=>d.id===id)||{name:id}).name,byDep=new Map(),byCh=new Map(),chN=new Map(D.chRows.map(c=>[c.k,c.name]));
   D.ser.forEach((a,k)=>{const [code,ck,dep]=k.split(D.SEP);if(!L.some(i=>a[i]))return;const add=(M,key)=>{let b=M.get(key);if(!b)M.set(key,b=new Float64Array(D.nM));for(const i of L)b[i]+=a[i]};add(byDep,code+D.SEP+dep);add(byCh,code+D.SEP+ck)});
   const rowsOf=(M,lbl)=>[...M.entries()].map(([k,a])=>{const [code,x]=k.split(D.SEP);return [code,nm(code),lbl(x),...info(pos.get(code)),...vals(a)]}).sort((x,y)=>String(x[0]).localeCompare(String(y[0]))||String(x[2]).localeCompare(String(y[2])));
+  /* wide sheet: one block of month columns per depot (depot in the first header row, months in the second) */
+  const depIds=[...new Set([...byDep.keys()].map(k=>k.split(D.SEP)[1]))],ord=new Map(S.D.cfg.depots.map((d,j)=>[d.id,j]));depIds.sort((a,b)=>(ord.get(a)??999)-(ord.get(b)??999));
+  const baseH=["Final Code","Final Name","Brand","Category","Sub Category","Case Lot","SCM PIC","Item Status"],grp=[...mL.map(m=>`${m} (${U})`),"Average"],gw=grp.length;
+  const wr0=[...baseH.map(()=>""),...depIds.flatMap(id=>[depName(id),...Array(gw-1).fill("")]),"All depots",...Array(gw-1).fill("")],wr1=[...baseH,...[...depIds,""].flatMap(()=>grp)];
+  const wMerges=[...depIds,""].map((_,j)=>({s:{r:0,c:baseH.length+j*gw},e:{r:0,c:baseH.length+j*gw+gw-1}}));
+  const blk=a=>{const v=L.map(i=>a?a[i]||0:0);return [...v.map(r2x),r2x(v.reduce((x,y)=>x+y,0)/L.length)]};
+  const wide=[wr0,wr1,...items.slice(1).map(row=>{const code=String(row[0]),it=D.itemRows.find(r=>r.code===code);return [...row.slice(0,8),...depIds.flatMap(id=>blk(byDep.get(code+D.SEP+id))),...blk(it&&it.a)]})];
   const deps=[head(["Final Code","Final Name","Depot"]),...rowsOf(byDep,depName)],chs=[head(["Final Code","Final Name","Channel"]),...rowsOf(byCh,k=>chN.get(k)||k)];
-  save(`Month-wise sales last ${nW} month${nW>1?"s":""}${S.dash.ch?" "+(D.chRows.find(c=>c.k===S.dash.ch)||{name:S.dash.ch}).name.replace(/[^A-Za-z0-9 _.-]/g,""):""} ${stamp()}.xlsx`,[["Item-wise",items,null,{subtotal:true}],["Item x Depot",deps,null,{subtotal:true}],["Item x Channel",chs,null,{subtotal:true}]])}
+  save(`Month-wise sales last ${nW} month${nW>1?"s":""}${S.dash.ch?" "+(D.chRows.find(c=>c.k===S.dash.ch)||{name:S.dash.ch}).name.replace(/[^A-Za-z0-9 _.-]/g,""):""} ${stamp()}.xlsx`,[["Item-wise",items,null,{subtotal:true}],["Depot-wise (by month)",wide,wMerges,{subtotal:true}],["Item x Depot",deps,null,{subtotal:true}],["Item x Channel",chs,null,{subtotal:true}]])}
 function saveDashboard(){if(!S.hist||!S.hist.length){toast("Upload the sales history first.");return}const D=dashData(),mL=D.months.map(monLabel),r2x=v=>+v.toFixed(2);
   const months=[["Month",...D.chRows.map(c=>c.name),"Total"],...D.months.map((m,i)=>[mL[i],...D.chRows.map(c=>r2x(c.a[i])),r2x(D.tot[i])])];
   const deps=[["Depot","Period sales","Metric tons","Last 3 months","3 months before","Change %","Stock today","Days of cover"],...D.depRows.map(d=>[d.name,r2x(d.v),+(d.t||0).toFixed(3),r2x(d.l3),d.p3==null?"":r2x(d.p3),d.g==null?"":+(d.g*100).toFixed(1),r2x(d.st),d.cover==null?"":Math.round(d.cover)])];
