@@ -1580,15 +1580,22 @@ function assembleHist(m){const g=new Map();m.forEach((d,id)=>{const [b,k]=String
     out.push({month:p0.month||b,codes:p0.codes,deps:p0.deps||[],chs:p0.chs||[],r})});
   return out.sort((a,b)=>a.month<b.month?-1:1)}
 const MON=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
-const monLabel=m=>{const [y,mo]=String(m).split("-");return `${MON[+mo-1]||mo} ${String(y).slice(2)}`};
+const monLabel=m=>{const [y,mo]=String(m).split("-");return `${MON[+mo-1]||mo} ${String(y).slice(2)}${S.mtdMon&&String(m)===S.mtdMon?" MTD":""}`};
 /* short Indian-style figures: 950, 51.1K, 3.2L, 1.4Cr */
 const nc={format:v=>{const a=Math.abs(v),t=(x,u)=>(Math.round(x*10)/10).toLocaleString("en-IN")+u;return a<1000?(a<10&&a%1?n1.format(v):n0.format(v)):a<1e5?t(v/1e3,"K"):a<1e7?t(v/1e5,"L"):t(v/1e7,"Cr")}};
 const fitTxt=(s,px)=>{s=String(s);const n=Math.max(4,Math.floor(px/6.7));return s.length>n?s.slice(0,n-1)+"…":s};
 const pctS=v=>v==null||!isFinite(v)?"–":Math.abs(v)<0.005?"0%":(v>0?"+":"")+n0.format(v*100)+"%";
 const nextMonth=(m,h)=>{let [y,mo]=String(m).split("-").map(Number);mo+=h;while(mo>12){mo-=12;y++}return `${y}-${String(mo).padStart(2,"0")}`};
-function dashData(){const H=S.hist||[],ds=S.dash,key=[S.unit,ds.per,ds.ch,ds.dep,ds.hz,JSON.stringify(S.f),H.length,S.res&&S.res.n].join("|");
+/* the sales history plus the current month taken from the MTD sale upload (it replaces that month if the history has it) */
+function histMtd(){const H=S.hist||[],R=S.res,m=S.meta.get("sale");if(!R||!m){S.mtdMon=null;return H}const day=saleDay(),mk=`${day.getFullYear()}-${String(day.getMonth()+1).padStart(2,"0")}`,key=mk+"|"+m.at+"|"+R.n+"|"+H.length;
+  if(S.mtdH&&S.mtdH.key===key){S.mtdMon=mk;return S.mtdH.H}
+  const it=S.wD.items,codes=it.code.map(String),deps=[],chs=[],chIx=new Map(),r=[];
+  R.depots.forEach(d=>{const doc=d.docs.sale;if(!doc)return;const di=deps.push(d.id)-1;doc.fields.forEach((fl,c)=>{const ck=Core.key(fl);if(!chIx.has(ck))chIx.set(ck,chs.push(fl)-1);const ci=chIx.get(ck);
+    for(let i=0;i<R.n;i++){const q=Math.max(0,Core.at(doc,c,d.ix.sale[i]));if(q)r.push(i,di,ci,q)}})});
+  const out=[...H.filter(h=>h.month<mk),{month:mk,codes,deps,chs,r,mtd:true}];S.mtdH={key,H:out};S.mtdMon=mk;return out}
+function dashData(){const H=histMtd(),ds=S.dash,key=[S.unit,ds.per,ds.ch,ds.dep,ds.hz,JSON.stringify(S.f),H.length,S.res&&S.res.n,S.mtdH&&S.mtdH.key].join("|");
   if(S.dashCache&&S.dashCache.key===key)return S.dashCache;
-  const months=H.map(h=>h.month),nM=months.length,full=DFv().items,fpos=new Map();if(full)full.code.forEach((c,i)=>fpos.set(String(c),i));
+  const months=H.map(h=>h.month),nM=months.length,nC=H.length&&H[H.length-1].mtd?nM-1:nM,full=DFv().items,fpos=new Map();if(full)full.code.forEach((c,i)=>fpos.set(String(c),i));
   const lotDiv=c=>{if(!CS())return 1;const i=fpos.get(String(c));const l=i==null?0:Core.num(full.csLot[i]);return l>0?l:1};
   const allow=anyFilt()?new Set(S.wD.items.code.map(String)):null,chf=ds.ch,depf=ds.dep;
   const tot=new Float64Array(nM),chM=new Map(),depM=new Map(),item=new Map(),chNames=new Map(),ser=new Map(),SEP="\u0001";
@@ -1603,7 +1610,7 @@ function dashData(){const H=S.hist||[],ds=S.dash,key=[S.unit,ds.per,ds.ch,ds.dep
       const sk=code+SEP+ck+SEP+dep;a=ser.get(sk);if(!a)ser.set(sk,a=new Float64Array(nM));a[mi]+=q}});
   const per=ds.per==="all"?nM:Math.min(nM,+ds.per||6),sel=[];for(let i=nM-per;i<nM;i++)sel.push(i);
   const prev=nM-2*per>=0?Array.from({length:per},(_,j)=>nM-2*per+j):null;
-  const sumI=(a,ix)=>ix.reduce((s,i)=>s+(a[i]||0),0),L3=nM>=3?[nM-3,nM-2,nM-1]:sel,P3=nM>=6?[nM-6,nM-5,nM-4]:null;
+  const sumI=(a,ix)=>ix.reduce((s,i)=>s+(a[i]||0),0),L3=nC>=3?[nC-3,nC-2,nC-1]:sel.filter(i=>i<nC),P3=nC>=6?[nC-6,nC-5,nC-4]:null;
   const total=sumI(tot,sel),prevTot=prev?sumI(tot,prev):null;
   const itemRows=[];item.forEach((a,code)=>{const i=fpos.get(code),v=sumI(a,sel),l3=sumI(a,L3),p3=P3?sumI(a,P3):null;
     itemRows.push({code,i,name:i==null?"(not in item master)":full.name[i],cat:i==null?"":full.cat[i],brand:i==null?"":full.brand[i],sub:i==null?"":full.sub[i],v,l3,p3,ch:p3!=null?l3-p3:null,a})});
@@ -1632,18 +1639,18 @@ function dashData(){const H=S.hist||[],ds=S.dash,key=[S.unit,ds.per,ds.ch,ds.dep
         doc.fields.forEach((f,c)=>{const k=Core.key(f);if(chf&&k!==chf)return;const v=Math.max(0,Core.at(doc,c,j));if(!v)return;planCh.set(k,(planCh.get(k)||0)+v);if(!chNames.has(k))chNames.set(k,f);planDep.set(d.id,(planDep.get(d.id)||0)+v)})})}}
   dead.sort((x,y)=>y.cbm-x.cbm||y.st-x.st);
   /* statistical forecast per item, channel and depot: weighted average of the last 3 months (20/30/50%), times last year's seasonal change for the channel once 15+ months are loaded */
-  const hz=Math.min(3,Math.max(1,+ds.hz||1)),T=nM-1+hz,W3=nM>=3?[.2,.3,.5]:nM===2?[0,.4,.6]:[0,0,1],seasonOn=nM>=15,sfOf=new Map();
-  const sfac=ck=>{if(!seasonOn)return 1;if(sfOf.has(ck))return sfOf.get(ck);const a=chM.get(ck);let f=1;if(a){const b=(a[nM-15]+a[nM-14]+a[nM-13])/3,t=a[T-12];if(b>0)f=Math.min(1.4,Math.max(0.7,t/b))}sfOf.set(ck,f);return f};
+  const hz=Math.min(3,Math.max(1,+ds.hz||1)),T=nC-1+hz,W3=nC>=3?[.2,.3,.5]:nC===2?[0,.4,.6]:[0,0,1],seasonOn=nC>=15,sfOf=new Map();
+  const sfac=ck=>{if(!seasonOn)return 1;if(sfOf.has(ck))return sfOf.get(ck);const a=chM.get(ck);let f=1;if(a){const b=(a[nC-15]+a[nC-14]+a[nC-13])/3,t=a[T-12];if(b>0)f=Math.min(1.4,Math.max(0.7,t/b))}sfOf.set(ck,f);return f};
   const fcItem=new Map(),fcCh=new Map(),fcDep=new Map(),lines=[],bt=new Map();let serErr=0,serAct=0;
-  ser.forEach((a,k)=>{const [code,ck,dep]=k.split(SEP);let base=0;for(let q=0;q<3;q++){const j=nM-3+q;if(j>=0)base+=W3[q]*a[j]}const f=sfac(ck),v=base*f;
+  ser.forEach((a,k)=>{const [code,ck,dep]=k.split(SEP);let base=0;for(let q=0;q<3;q++){const j=nC-3+q;if(j>=0)base+=W3[q]*a[j]}const f=sfac(ck),v=base*f;
     if(v>0){fcItem.set(code,(fcItem.get(code)||0)+v);fcCh.set(ck,(fcCh.get(ck)||0)+v);fcDep.set(dep,(fcDep.get(dep)||0)+v);lines.push({code,ck,dep,a,base,f,v})}
-    if(nM>=4){const p=.2*a[nM-4]+.3*a[nM-3]+.5*a[nM-2],ac=a[nM-1];serErr+=Math.abs(p-ac);serAct+=ac;const b=bt.get(code)||[0,0];b[0]+=p;b[1]+=ac;bt.set(code,b)}});
+    if(nC>=4){const p=.2*a[nC-4]+.3*a[nC-3]+.5*a[nC-2],ac=a[nC-1];serErr+=Math.abs(p-ac);serAct+=ac;const b=bt.get(code)||[0,0];b[0]+=p;b[1]+=ac;bt.set(code,b)}});
   let itErr=0,itAct=0;bt.forEach(([p,ac])=>{itErr+=Math.abs(p-ac);itAct+=ac});
   const avg3=a=>a?(L3.reduce((s,i)=>s+a[i],0)/L3.length):0;
-  const fcChRows=[...new Set([...fcCh.keys(),...planCh.keys()])].map(k=>({k,name:chNames.get(k)||k,last:chM.get(k)?chM.get(k)[nM-1]:0,avg:avg3(chM.get(k)),stat:fcCh.get(k)||0,plan:planCh.get(k)||0,sf:sfac(k)})).sort((x,y)=>y.stat-x.stat);
-  const fcDepRows=[...new Set([...fcDep.keys(),...planDep.keys()])].map(id=>({id,name:depName(id),last:depM.get(id)?depM.get(id)[nM-1]:0,avg:avg3(depM.get(id)),stat:fcDep.get(id)||0,plan:planDep.get(id)||0})).sort((x,y)=>y.stat-x.stat);
+  const fcChRows=[...new Set([...fcCh.keys(),...planCh.keys()])].map(k=>({k,name:chNames.get(k)||k,last:chM.get(k)?chM.get(k)[nC-1]:0,avg:avg3(chM.get(k)),stat:fcCh.get(k)||0,plan:planCh.get(k)||0,sf:sfac(k)})).sort((x,y)=>y.stat-x.stat);
+  const fcDepRows=[...new Set([...fcDep.keys(),...planDep.keys()])].map(id=>({id,name:depName(id),last:depM.get(id)?depM.get(id)[nC-1]:0,avg:avg3(depM.get(id)),stat:fcDep.get(id)||0,plan:planDep.get(id)||0})).sort((x,y)=>y.stat-x.stat);
   const fcTot=[...fcCh.values()].reduce((a,b)=>a+b,0),planTot=[...planCh.values()].reduce((a,b)=>a+b,0);
-  const FC={hz,month:nM?nextMonth(D_last(months),hz):"",seasonOn,total:fcTot,plan:planTot,avg3:avg3(tot),byCh:fcChRows,byDep:fcDepRows,lines,accItem:nM>=4&&itAct>0?Math.max(0,1-itErr/itAct):null,accSer:nM>=4&&serAct>0?Math.max(0,1-serErr/serAct):null};
+  const FC={hz,month:nC?nextMonth(months[nC-1],hz):"",seasonOn,total:fcTot,plan:planTot,avg3:avg3(tot),byCh:fcChRows,byDep:fcDepRows,lines,accItem:nC>=4&&itAct>0?Math.max(0,1-itErr/itAct):null,accSer:nC>=4&&serAct>0?Math.max(0,1-serErr/serAct):null};
   /* plan (uploaded forecast) vs statistical forecast, per SKU */
   fvr.forEach(x=>{x.stat=fcItem.get(x.code)||0;x.ratio=x.stat>0?x.plan/x.stat:null;x.gap=x.plan-x.stat});
   const over=fvr.filter(x=>x.plan>0&&(x.ratio==null||x.ratio>1.5)).sort((x,y)=>y.gap-x.gap),under=fvr.filter(x=>x.stat>0&&x.ratio!=null&&x.ratio<0.5).sort((x,y)=>x.gap-y.gap);
@@ -1651,16 +1658,16 @@ function dashData(){const H=S.hist||[],ds=S.dash,key=[S.unit,ds.per,ds.ch,ds.dep
   const xm=sel.length>=3?sel:Array.from({length:nM},(_,i)=>i),xyz={};["A","B","C"].forEach(c=>{xyz[c]={X:{n:0,v:0},Y:{n:0,v:0},Z:{n:0,v:0}}});
   itemRows.forEach(r=>{if(!r.cls)return;const vals=xm.map(i=>r.a[i]),mu=vals.reduce((a,b)=>a+b,0)/vals.length;if(!(mu>0))return;const sd=Math.sqrt(vals.reduce((a,b)=>a+(b-mu)*(b-mu),0)/vals.length);r.cv=sd/mu;r.xyz=r.cv<0.5?"X":r.cv<=1?"Y":"Z";xyz[r.cls][r.xyz].n++;xyz[r.cls][r.xyz].v+=r.v});
   /* new and lost SKUs (needs 6 months): new = first sale in the last 3 months; lost = sold in the 3 months before, nothing in the last 3 */
-  const newSku=[],lostSku=[];if(nM>=6)itemRows.forEach(r=>{let first=-1;for(let i=0;i<nM;i++)if(r.a[i]>0){first=i;break}if(first>=nM-3)newSku.push(r);else if(r.p3>0&&r.l3<=0)lostSku.push(r)});
+  const newSku=[],lostSku=[];if(nC>=6)itemRows.forEach(r=>{let first=-1;for(let i=0;i<nC;i++)if(r.a[i]>0){first=i;break}if(first>=nC-3)newSku.push(r);else if(r.p3>0&&r.l3<=0)lostSku.push(r)});
   newSku.sort((x,y)=>y.l3-x.l3);lostSku.sort((x,y)=>y.p3-x.p3);
-  const latest=nM?tot[nM-1]:0,before=nM>1?tot[nM-2]:null;
+  const latest=nC?tot[nC-1]:0,before=nC>1?tot[nC-2]:null;
   function D_last(m){return m[m.length-1]}
   /* growth of a monthly series: latest month vs the month before, last 3 months vs the 3 before, latest month vs the same month last year */
-  const grow=a=>{const g=(x,y)=>y>0?(x-y)/y:null,last=a[nM-1]||0,prv=nM>=2?a[nM-2]||0:null,l3=sumI(a,L3),p3=P3?sumI(a,P3):null,ly=nM>=13?a[nM-13]||0:null;
+  const grow=a=>{const g=(x,y)=>y>0?(x-y)/y:null,last=a[nC-1]||0,prv=nC>=2?a[nC-2]||0:null,l3=sumI(a,L3),p3=P3?sumI(a,P3):null,ly=nC>=13?a[nC-13]||0:null;
     return {last,prv,mom:prv==null?null:g(last,prv),l3,p3,g3:p3==null?null:g(l3,p3),ly,yoy:ly==null?null:g(last,ly)}};
   chRows.forEach(c=>c.gr=grow(c.a));depRows.forEach(d=>d.gr=grow(d.a));const totGr=grow(tot);
   const tSum=a=>a?sumI(a,sel):0,ton=tSum(tTot);chRows.forEach(c=>c.t=tSum(tCh.get(c.k)));depRows.forEach(d=>d.t=tSum(tDep.get(d.id)));itemRows.forEach(r=>{r.t=tSum(tItem.get(r.code));r.ta=tItem.get(r.code)});
-  return S.dashCache={key,ser,SEP,totGr,ton,tTot,noWgt,months,nM,sel,prev,per,tot,total,prevTot,latest,before,itemRows,abc,chRows,depRows,catRows,risers,fallers,dead,over,under,L3,P3,FC,xyz,newSku,lostSku,
+  return S.dashCache={key,ser,SEP,totGr,ton,tTot,noWgt,months,nM,nC,mtdMon:S.mtdMon,sel,prev,per,tot,total,prevTot,latest,before,itemRows,abc,chRows,depRows,catRows,risers,fallers,dead,over,under,L3,P3,FC,xyz,newSku,lostSku,
     active:itemRows.filter(r=>r.v>0).length}}
 /* ---- small SVG charts (thin marks, hairline grid, one axis) ---- */
 const tipAttr=(title,rows)=>` data-tip="${esc(JSON.stringify({t:title,r:rows}))}" tabindex="0"`;
@@ -1740,9 +1747,9 @@ function viewDashboard(){ensureHist();const m=S.meta.get("hsale");
   const bar=`<div class="bar dfilt"><label class="chk">Period <select id="dper">${[["3","Last 3 months"],["6","Last 6 months"],["12","Last 12 months"],["24","Last 24 months"],["all","All months"]].map(([v,l])=>`<option value="${v}" ${ds.per===v?"selected":""}>${l}</option>`).join("")}</select></label>
     <label class="chk">Channel <select id="dch"><option value="">All channels</option>${chOpts.map(([k,l])=>`<option value="${esc(k)}" ${ds.ch===k?"selected":""}>${esc(l)}</option>`).join("")}</select></label>
     <label class="chk">Depot <select id="ddep"><option value="">All depots</option>${S.D.cfg.depots.map(d=>`<option value="${esc(d.id)}" ${ds.dep===d.id?"selected":""}>${esc(d.name)}</option>`).join("")}</select></label>
-    <label class="chk">Forecast for <select id="dhz">${[1,2,3].map(h=>`<option value="${h}" ${+ds.hz===h?"selected":""}>${esc(monLabel(nextMonth(D.months[D.nM-1],h)))}</option>`).join("")}</select></label>
+    <label class="chk">Forecast for <select id="dhz">${[1,2,3].map(h=>`<option value="${h}" ${+ds.hz===h?"selected":""}>${esc(monLabel(nextMonth(D.months[D.nC-1],h)).replace(" MTD",""))}</option>`).join("")}</select></label>
     <span class="muted grow">History loaded: ${esc(monLabel(D.months[0]))} – ${esc(monLabel(D.months[D.nM-1]))} (${D.nM} months). Figures in ${U}.</span>
-    ${Store.canSave()?`<label class="chk">Month-wise sale <select id="dmw">${Array.from({length:12},(_,k)=>k+1).map(k=>`<option value="${k}" ${String(ds.mw||3)===String(k)?"selected":""}>Last ${k} month${k>1?"s":""}</option>`).join("")}</select></label><button class="btn" data-act="dl3m">Download month-wise sale (Excel)</button><button class="btn" data-act="dlmtd">MTD sale (Excel)</button><button class="btn" data-act="dldash">Download (Excel)</button>`:""}</div>`;
+    ${Store.canSave()?`<label class="chk">Month-wise sale <select id="dmw">${Array.from({length:12},(_,k)=>k+1).map(k=>`<option value="${k}" ${String(ds.mw||3)===String(k)?"selected":""}>Last ${k} month${k>1?"s":""}</option>`).join("")}</select></label><button class="btn" data-act="dl3m">Download month-wise sale (Excel)</button><button class="btn" data-act="dldash">Download (Excel)</button>`:""}</div>`;
   const selL=D.sel.map(i=>monLabel(D.months[i])),delta=D.prevTot?(D.total-D.prevTot)/D.prevTot:null,mom=D.before?(D.latest-D.before)/D.before:null;
   const dTxt=(v,lbl)=>v==null?`<span class="muted">${lbl}: not enough history</span>`:`<span class="${v>=0?"up":"down"}">${v>=0?"▲":"▼"} ${pctS(v)}</span> <span class="muted">${lbl}</span>`;
   const kpi=`<div class="kpis"><div class="kpi hero"><div class="kl">Sales, ${esc(selL[0])} – ${esc(selL[selL.length-1])}</div><div class="kv">${nc.format(D.total)}<small> ${U}</small></div><div class="kd">${dTxt(delta,`vs the ${D.per} months before`)}</div></div>
@@ -1765,7 +1772,7 @@ function viewDashboard(){ensureHist();const m=S.meta.get("hsale");
      tbl(["Channel",`Sales (${U})`,"Share","Metric tons"],[...D.chRows.map(c=>[esc(c.name),nq.format(c.v),D.total?n1.format(c.v/D.total*100)+"%":"",n2.format(c.t)]),["<b>Total</b>",`<b>${nq.format(D.total)}</b>`,"100%",`<b>${n2.format(D.ton)}</b>`]]),"full"))}
   html.push(dcard("dep","Sales by depot",`Period total; % = last 3 months vs the 3 before`,hBars(depB,halfW,"Sales by depot",v=>nc.format(v)),tbl(["Depot",`Sales (${U})`,"Metric tons","Last 3 vs prior 3"],D.depRows.map(d=>[esc(d.name),nq.format(d.v),n2.format(d.t),pctS(d.g)])),""));
   html.push(dcard("cat","Sales by category",`Period total and share`,hBars(catB,halfW,"Sales by category",v=>nc.format(v)),tbl(["Category",`Sales (${U})`,"Share"],D.catRows.map(c=>[esc(c.name),nq.format(c.v),D.total?n1.format(c.v/D.total*100)+"%":""])),""));
-  {const G=D,gl=G.nM>=13,hd=x=>[`${esc(monLabel(G.months[G.nM-1]))}`,G.nM>=2?esc(monLabel(G.months[G.nM-2])):"Month before","Growth vs month before","Last 3 months","3 months before","Growth 3 vs 3",...(gl?[`${esc(monLabel(G.months[G.nM-13]))}`,"Growth vs last year"]:[])],
+  {const G=D,gl=G.nC>=13,hd=x=>[`${esc(monLabel(G.months[G.nC-1]))}`,G.nC>=2?esc(monLabel(G.months[G.nC-2])):"Month before","Growth vs month before","Last 3 months","3 months before","Growth 3 vs 3",...(gl?[`${esc(monLabel(G.months[G.nC-13]))}`,"Growth vs last year"]:[])],
      rw=(name,g)=>[esc(name),nq.format(g.last),g.prv==null?"–":nq.format(g.prv),pctS(g.mom),nq.format(g.l3),g.p3==null?"–":nq.format(g.p3),pctS(g.g3),...(gl?[nq.format(g.ly),pctS(g.yoy)]:[])],
      gT=(rows,lbl)=>tbl([lbl,...hd()],[...rows.map(r=>rw(r.name,r.gr)),rw("Total",G.totGr)]),
      bars=rows=>rows.filter(r=>r.gr.g3!=null&&(r.gr.l3>0||r.gr.p3>0)).map(r=>({label:r.name,v:r.gr.g3*100,tip:[["Last 3 months",nq.format(r.gr.l3),"",""],["3 months before",nq.format(r.gr.p3),"",""],["Growth",pctS(r.gr.g3),"",""],["Growth vs month before",pctS(r.gr.mom),"",""]]})).sort((a,b)=>b.v-a.v),
@@ -1819,7 +1826,7 @@ function viewDashboard(){ensureHist();const m=S.meta.get("hsale");
     tbl(["SKU","Category","POC",`Stock (${U})`,"CBM"],D.dead.slice(0,12).map(x=>[`<span class="mono">${esc(x.code)}</span> ${esc(x.name)}`,esc(x.cat),esc(x.poc),nq.format(x.st),n2.format(x.cbm)]))+(D.dead.length>12?`<p class="muted">Showing 12 of ${n0.format(D.dead.length)}; all are in the download.</p>`:""),
     tbl(["SKU",`Stock (${U})`,"CBM"],D.dead.map(x=>[esc(x.code),nq.format(x.st),n2.format(x.cbm)])),"full","<b>Decide:</b> liquidate, move to a depot that sells it, or stop sending; stop new orders for these until they move."));
   const ord=["fc","rf","abc","xyz","nl","fvr","cov","dead"],decS=dec.map(h=>[ord.findIndex(k=>h.includes(`data-dtab="${k}"`)),h]).sort((a,b)=>a[0]-b[0]).map(x=>x[1]);
-  return bar+mtdCards(D,fullW,halfW,U)+kpi+`<div class="dgrid">${html.join("")}</div><h2 class="dsec">Forecast and decisions</h2><div class="dgrid">${decS.join("")}</div>`}
+  return bar+kpi+`<div class="dgrid">${html.join("")}</div><h2 class="dsec">Forecast and decisions</h2><div class="dgrid">${decS.join("")}</div>`}
 /* last 3 months of sales by Final Code (old item numbers already counted under their Final Code): item-wise, item × depot, item × channel, with the average */
 function saveLast3(){if(!S.hist||!S.hist.length){toast("Upload the sales history first.");return}const D=dashData(),nW=Math.max(1,Math.min(+S.dash.mw||3,D.nM)),L=[...Array(nW).keys()].map(k=>D.nM-nW+k),mL=L.map(i=>monLabel(D.months[i])),U=UL(),r2x=v=>+(+v||0).toFixed(2);
   const full=DFv().items,info=i=>i==null?["","","","","",""]:[full.brand[i]||"",full.cat[i]||"",full.sub[i]||"",Core.num(full.csLot[i])||"",full.poc[i]||"",full.status[i]||""];
@@ -2423,7 +2430,7 @@ const IVPER=[["1","Last month"],["3","Last 3 months"],["6","Last 6 months"],["12
 function ivSt(){if(!S.iv){let p={};try{p=JSON.parse(localStorage.getItem("rd-iv")||"{}")}catch(_){}S.iv={code:"",q:"",per:p.per||"3",mode:p.mode||"avg"}}return S.iv}
 function ivKeep(){try{localStorage.setItem("rd-iv",JSON.stringify({per:S.iv.per,mode:S.iv.mode}))}catch(_){}}
 /* past sales of every item at every depot, month by month (pcs), counted under its Final Code */
-function ivHist(){const H=S.hist||[],key=H.length+"|"+H.map(h=>h.month).join(",")+"|"+(S.fmap?S.fmap.size:0);if(S.ivCache&&S.ivCache.key===key)return S.ivCache;
+function ivHist(){const cur=(()=>{const d=saleDay();return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}`})(),H=(S.hist||[]).filter(h=>!S.meta.get("sale")||h.month<cur),key=H.length+"|"+H.map(h=>h.month).join(",")+"|"+(S.fmap?S.fmap.size:0);if(S.ivCache&&S.ivCache.key===key)return S.ivCache;
   const months=H.map(h=>h.month),nM=months.length,by=new Map();
   H.forEach((h,mi)=>{const hc=h.codes.map(fcode),r=h.r;for(let t=0;t<r.length;t+=4){const code=String(hc[r[t]]),dep=h.deps[r[t+1]];let m=by.get(code);if(!m)by.set(code,m=new Map());let a=m.get(dep);if(!a)m.set(dep,a=new Float64Array(nM));a[mi]+=r[t+3]||0}});
   return S.ivCache={key,months,nM,by}}
